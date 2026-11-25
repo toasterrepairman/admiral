@@ -314,16 +314,22 @@ impl BodyImp {
         line.1
     }
 
-    /// How far the text's ink rises above the logical line top, in logical px.
-    /// Tall glyphs (an `@` in fonts like Inter) reach over the font's ascent,
-    /// and GTK clips a widget at its own bounds, so the row must ask for the
-    /// extra room or the tops of such glyphs are cut off. The maximum over the
-    /// lines is taken per line from the label's layout, and does not depend on
-    /// the width the layout was last wrapped at: which glyphs sit on which
-    /// line changes with the width, which of them reach highest does not.
+    /// How much room the row keeps above the text's logical line top, in
+    /// logical px. Two things reach over that line: tall glyphs (an `@` in
+    /// fonts like Inter) draw above the font's ascent, and a rasterizer
+    /// rounds glyph bitmaps and the font's ascent independently — a hinting
+    /// mode that rounds the ascent down puts the drawn ink a pixel or two
+    /// above the measured line top, which varies with the machine's font
+    /// setup, so a constant reserve is kept even where the measurement
+    /// answers none. GTK clips a widget at its own bounds, so the row must
+    /// ask for this room or the tops of such glyphs are cut off. The maximum
+    /// over the lines is taken per line from the label's layout, and does not
+    /// depend on the width the layout was last wrapped at: which glyphs sit
+    /// on which line changes with the width, which of them reach highest
+    /// does not.
     fn ink_headroom(&self) -> i32 {
         let mut iter = self.label.layout().iter();
-        let mut headroom = 0;
+        let mut headroom = 2 * pango::SCALE;
         loop {
             let Some(_) = iter.line_readonly() else {
                 break;

@@ -556,6 +556,20 @@ All of this arrives as parsed types from `twitch-irc` and is dropped today by th
 
 ---
 
+## 15. Fifth bugfix pass (2026-11-25 live feedback, round five)
+
+- [x] **The `@` keeps its top even where the rasterizer disagrees with the
+  measurements.** Rendering the user's own fonts in the harness (Adwaita
+  Sans, Inter) shows the measured overshoot as zero — the ink sits three
+  pixels below the logical line top — yet the user still saw the glyph
+  shaved: a font rasterizer rounds glyph bitmaps and the font's ascent
+  independently, so on its hinting setup the drawn ink lands above the
+  measured line top by a pixel or two, varying with the machine. The row
+  keeps a constant 2px in reserve above every line now, before whatever the
+  ink measurement asks for, so both classes of overshoot have room.
+
+---
+
 ## Open decisions
 
 | # | Decision | Recommendation |
