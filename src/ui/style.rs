@@ -16,8 +16,8 @@ thread_local! {
 const BASE_CSS: &str = "
 /* Every message its own container, so the flow reads like chat. */
 .chat-list > chat-row {
-  padding: 6px 10px;
-  margin: 3px 8px;
+  padding: 7px 12px;
+  margin: 4px 10px;
   border-radius: 10px;
   background: alpha(@view_fg_color, 0.06);
 }
@@ -26,6 +26,11 @@ const BASE_CSS: &str = "
 .chat-row .reply {
   font-size: 85%;
   color: alpha(@view_fg_color, 0.62);
+}
+
+/* The time stays out of the feed's way: quieter, at the line's end. */
+.chat-row .time {
+  color: alpha(@view_fg_color, 0.45);
 }
 
 .chat-row .name,
@@ -37,7 +42,7 @@ const BASE_CSS: &str = "
 label.chip {
   font-size: 80%;
   font-weight: 700;
-  padding: 0 5px;
+  padding: 2px 5px;
   border-radius: 4px;
   background: alpha(@view_fg_color, 0.10);
 }
@@ -69,7 +74,7 @@ label.chip.bits {
 
 /* What no chatter wrote: the container of the others, a tighter line. */
 .chat-list > chat-row.note {
-  padding: 4px 10px;
+  padding: 5px 12px;
 }
 
 .chat-list > chat-row.note.raid {

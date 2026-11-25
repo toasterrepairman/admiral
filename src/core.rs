@@ -851,17 +851,6 @@ impl AppCore {
         }
     }
 
-    /// The known channels that start with `prefix`, starred ones first.
-    pub fn completions(&self, prefix: &str) -> Vec<String> {
-        self.imp()
-            .favorites
-            .borrow()
-            .completions(prefix)
-            .into_iter()
-            .map(str::to_owned)
-            .collect()
-    }
-
     fn store_favorites(&self, favorites: Favorites) {
         *self.imp().favorites.borrow_mut() = favorites.clone();
         if let Err(error) = self.imp().config.borrow().save_favorites(&favorites) {

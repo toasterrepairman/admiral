@@ -497,6 +497,22 @@ All of this arrives as parsed types from `twitch-irc` and is dropped today by th
 
 ---
 
+## 12. Second bugfix pass (2026-11-25 live feedback, round two)
+
+- [x] **The sub chip hangs unevenly.** The pill had no top/bottom padding of
+  its own and sat on the text's baseline; it pads symmetrically now and rides
+  centred on the line.
+- [x] **A little more room around messages**, a few pixels extra on the left
+  and right of every container.
+- [x] **The timestamp is quieter and right-aligned**, at the line's end, where
+  it does not break the feed.
+- [x] **Completion is gone altogether.** Making the popover unfocusable did
+  not keep the keyboard with the entry on a real desktop, and the feature is
+  not worth its own bugs: the favourites popover opens a channel in a click,
+  and typing a name still works.
+
+---
+
 ## Open decisions
 
 | # | Decision | Recommendation |

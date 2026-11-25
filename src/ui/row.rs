@@ -63,12 +63,8 @@ impl ObjectImpl for RowImp {
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         header.add_css_class("header");
 
-        let time = gtk::Label::new(None);
-        time.add_css_class("time");
-        time.set_valign(gtk::Align::Baseline);
-
         let chips = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        chips.set_valign(gtk::Align::Baseline);
+        chips.set_valign(gtk::Align::Center);
 
         let name = gtk::Label::new(None);
         name.add_css_class("name");
@@ -96,10 +92,15 @@ impl ObjectImpl for RowImp {
 
         let body = MessageBody::new();
 
-        header.append(&time);
         header.append(&chips);
         header.append(&name);
         header.append(&note);
+        // The time goes last, at the right edge of the line, where it does not
+        // break the feed: the name or the note stretches and pushes it there.
+        let time = gtk::Label::new(None);
+        time.add_css_class("time");
+        time.set_valign(gtk::Align::Baseline);
+        header.append(&time);
         obj.append(&header);
         obj.append(&reply);
         obj.append(&body);
@@ -341,7 +342,7 @@ impl Row {
             let label = gtk::Label::new(Some(mark.label));
             label.set_css_classes(&["chip", mark.style]);
             label.set_tooltip_text(Some(&mark.tooltip));
-            label.set_valign(gtk::Align::Baseline);
+            label.set_valign(gtk::Align::Center);
             chips.append(&label);
         }
         chips.set_visible(!marks.is_empty());

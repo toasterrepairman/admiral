@@ -3,7 +3,6 @@
 //! reader is at the bottom and stays put otherwise.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::rc::Rc;
 
 use adw::prelude::*;
 use chrono::{Local, NaiveDate};
@@ -14,7 +13,6 @@ use gtk::glib;
 use gtk::subclass::prelude::*;
 
 use super::Built;
-use super::completion::Completion;
 use super::favorites::set_star_icon;
 use super::model::{LineModel, Sectioned};
 use super::row::Row;
@@ -48,7 +46,6 @@ pub struct ChatImp {
     core: RefCell<Option<AppCore>>,
     /// The channel shown, as a login; `None` while the page is empty.
     channel: RefCell<Option<String>>,
-    completion: RefCell<Option<Rc<Completion>>>,
     /// The tab page the view is on, for its attention mark.
     page: RefCell<glib::WeakRef<adw::TabPage>>,
 
@@ -439,20 +436,6 @@ impl ChatView {
         let entry = imp.entry.built();
 
         let view = self.clone();
-        let completion = Completion::new(
-            core,
-            entry,
-            clone!(
-                #[weak]
-                view,
-                #[upgrade_or]
-                return,
-                move |channel: &str| {
-                    view.open(channel);
-                }
-            ),
-        );
-        *imp.completion.borrow_mut() = Some(completion);
         entry.connect_activate(clone!(
             #[weak]
             view,
@@ -601,10 +584,7 @@ impl ChatView {
     /// Enter in the field: a channel is opened.
     fn activate(&self) {
         let imp = self.imp();
-        let text = imp.completion.borrow().as_ref().map_or_else(
-            || login(&imp.entry.built().text()),
-            |completion| completion.take(),
-        );
+        let text = login(&imp.entry.built().text());
         if text.is_empty() {
             return;
         }

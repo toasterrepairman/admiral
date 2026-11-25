@@ -822,8 +822,8 @@ fn controllers(widget: &impl IsA<gtk::Widget>) -> Vec<(glib::Type, gtk::Propagat
 }
 
 /// The window's chrome: a channel's tab is reused when it is asked for again,
-/// completion offers the favourites while typing, and the dialogs present over
-/// the window and close again.
+/// a starred channel reaches the favourites, and the dialogs present over the
+/// window and close again.
 #[test]
 fn the_window_opens_its_dialogs_and_reuses_a_channels_tab() {
     on_desktop(|| {
@@ -844,20 +844,15 @@ fn the_window_opens_its_dialogs_and_reuses_a_channels_tab() {
         shown.window.open("xqc");
         shown.settle();
         assert_eq!(shown.window.chats().len(), 2);
-        let (_, xqc) = shown.shown_in("xqc").expect("the new tab");
+        shown.shown_in("xqc").expect("the new tab");
 
-        // Starred, the channel is a favourite, and is offered while typing.
+        // Starred, the channel is a favourite.
         let _ = gtk::prelude::WidgetExt::activate_action(&shown.window, "win.toggle-starred", None);
         shown.settle();
         assert!(
             shown.core.is_starred("xqc"),
             "the front tab's channel is starred"
         );
-        let _ = xqc.entry().set_text("xq");
-        shown.settle();
-        assert!(popover_shown(&xqc), "the completion offers the favourite");
-        let _ = xqc.entry().set_text("");
-        shown.settle();
 
         // The dialogs present over the window, one after another, and close.
         // Presentation and closing are animated, so both wait for their moment.
@@ -877,23 +872,6 @@ fn the_window_opens_its_dialogs_and_reuses_a_channels_tab() {
         }
         shown.close();
     });
-}
-
-/// Whether a popover on the view is up.
-fn popover_shown(view: &ChatView) -> bool {
-    fn walk(widget: &gtk::Widget, up: &mut bool) {
-        if let Some(popover) = widget.downcast_ref::<gtk::Popover>() {
-            *up |= popover.is_visible();
-        }
-        let mut child = widget.first_child();
-        while let Some(next) = child {
-            walk(&next, up);
-            child = next.next_sibling();
-        }
-    }
-    let mut up = false;
-    walk(view.upcast_ref(), &mut up);
-    up
 }
 
 /// Waits for a dialog of the window to appear or to go, within a beat.
