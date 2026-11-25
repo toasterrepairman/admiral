@@ -14,8 +14,12 @@ thread_local! {
 /// The parts of the chat list that never change. A row is a `chat-row` widget with
 /// `message`, `announcement` (+ its colour) or `note` (+ its kind) as classes.
 const BASE_CSS: &str = "
+/* Every message its own container, so the flow reads like chat. */
 .chat-list > chat-row {
-  padding: 2px 12px;
+  padding: 6px 10px;
+  margin: 3px 8px;
+  border-radius: 10px;
+  background: alpha(@view_fg_color, 0.06);
 }
 
 .chat-row .time,
@@ -63,11 +67,9 @@ label.chip.bits {
   background: alpha(@warning_color, 0.25);
 }
 
-/* What no chatter wrote. */
+/* What no chatter wrote: the container of the others, a tighter line. */
 .chat-list > chat-row.note {
   padding: 4px 10px;
-  margin: 2px 6px;
-  border-radius: 8px;
 }
 
 .chat-list > chat-row.note.raid {
@@ -197,9 +199,10 @@ mod tests {
             let found = errors.clone();
             let provider = gtk::CssProvider::new();
             provider.connect_parsing_error(move |_, section, error| {
-                found
-                    .borrow_mut()
-                    .push(format!("line {}: {error}", section.start_location().lines()));
+                found.borrow_mut().push(format!(
+                    "line {}: {error}",
+                    section.start_location().lines()
+                ));
             });
             let _ = provider.load_from_string(BASE_CSS);
             let _ = provider.load_from_string(".chat-list { font-size: 115%; }");

@@ -50,6 +50,11 @@ impl Completion {
         popover.set_child(Some(&scrolled));
         popover.set_has_arrow(false);
         popover.set_position(gtk::PositionType::Bottom);
+        // Not focusable: a popover that can take the key focus takes the
+        // keyboard when it comes up, and then the entry takes no letters and
+        // Enter lands on the chosen row instead of finishing the word.
+        popover.set_focusable(false);
+        popover.set_parent(entry);
         popover.set_parent(entry);
 
         let this = Rc::new(Completion {
@@ -81,6 +86,15 @@ impl Completion {
                 gdk::Key::Tab | gdk::Key::ISO_Left_Tab => (true, backwards),
                 gdk::Key::Up => (this.shown.get(), true),
                 gdk::Key::Down => (this.shown.get(), false),
+                gdk::Key::Escape => {
+                    // The keyboard reaches the entry with the popover not
+                    // grabbing it: closing the list is on the entry.
+                    if this.shown.get() {
+                        this.hide();
+                        return glib::Propagation::Stop;
+                    }
+                    (false, false)
+                }
                 _ => (false, false),
             };
             if moves && this.cycle(backwards) {
@@ -174,6 +188,8 @@ impl Completion {
             let label = gtk::Label::new(Some(channel));
             label.set_halign(gtk::Align::Start);
             row.set_child(Some(&label));
+            // Nothing in the popover takes the key focus; see `new`.
+            row.set_focusable(false);
             list.append(&row);
         }
         *self.matches.borrow_mut() = matches.to_vec();
@@ -261,6 +277,23 @@ mod tests {
             assert!(completion.cycle(true));
             assert_eq!(entry.text(), "forsen2");
             assert_eq!(completion.take(), "forsen2");
+        });
+    }
+
+    #[test]
+    fn the_list_leaves_the_keyboard_with_the_entry() {
+        on_desktop(|| {
+            let (_window, completion, _opened) = completion();
+            completion.entry.set_text("for");
+            assert!(completion.shown.get());
+            // Nothing in the popover can take the key focus: a popover that
+            // could would take the keyboard when it comes up, and then the
+            // entry takes no letters and Enter lands on the chosen row.
+            // (Xvfb has no window manager, so where the keys go cannot be
+            // watched here; the user's keyboard is the judge of that.)
+            assert!(!completion.popover.is_focusable());
+            let row = completion.list.row_at_index(0).expect("a row was offered");
+            assert!(!row.is_focusable());
         });
     }
 

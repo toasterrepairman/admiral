@@ -13,8 +13,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::subclass::widget::WidgetClassExt;
 
-use super::body::MessageBody;
 use super::Built;
+use super::body::MessageBody;
 use super::content;
 use super::emote::EmotePopover;
 use crate::core::AppCore;
@@ -58,6 +58,7 @@ impl ObjectImpl for RowImp {
         self.parent_constructed();
         let obj = self.obj();
         obj.set_orientation(gtk::Orientation::Vertical);
+        obj.set_spacing(2);
 
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         header.add_css_class("header");
@@ -74,6 +75,9 @@ impl ObjectImpl for RowImp {
         name.set_valign(gtk::Align::Baseline);
         name.set_ellipsize(pango::EllipsizeMode::End);
         name.set_hexpand(true);
+        // The label stretches to the end of the line so a long name can be cut;
+        // left-aligned, the name starts where the badges end.
+        name.set_xalign(0.0);
 
         let note = gtk::Label::new(None);
         note.add_css_class("note-text");
@@ -110,7 +114,6 @@ impl ObjectImpl for RowImp {
     fn dispose(&self) {
         self.obj().unbind();
     }
-
 }
 
 impl gtk::subclass::box_::BoxImpl for RowImp {}
@@ -140,16 +143,25 @@ impl Row {
         let row: Row = glib::Object::new();
         row.imp().core.replace(Some(core.clone()));
         // Whatever changes what a row shows, a bound row binds again.
-        core.connect_rebind(clone!(#[weak] row, #[upgrade_or] return, move |_| row.rebind()));
+        core.connect_rebind(clone!(
+            #[weak]
+            row,
+            #[upgrade_or]
+            return,
+            move |_| row.rebind()
+        ));
         let this = row.clone();
         row.imp().body.built().connect_activate_link(move |_, uri| {
             this.open(uri);
             true
         });
         let this = row.clone();
-        row.imp().body.built().connect_emote_clicked(move |body, index, picture| {
-            this.show_emotes(body, index, &picture);
-        });
+        row.imp()
+            .body
+            .built()
+            .connect_emote_clicked(move |body, index, picture| {
+                this.show_emotes(body, index, &picture);
+            });
         row
     }
 
@@ -176,7 +188,9 @@ impl Row {
                     classes.push("action");
                 }
                 imp.name.built().set_text(&chat.name);
-                imp.name.built().set_tooltip_text(Some(&format!("@{}", chat.login)));
+                imp.name
+                    .built()
+                    .set_tooltip_text(Some(&format!("@{}", chat.login)));
                 let attributes = pango::AttrList::new();
                 attributes.insert(content::foreground(content::name_color(
                     &chat.name,
@@ -192,11 +206,19 @@ impl Row {
                         tooltip: chip.tooltip.clone(),
                     }));
                     if chat.first_message {
-                        marks.push(Mark { label: "FIRST", style: "first", tooltip: "First time this user writes here".to_owned() });
+                        marks.push(Mark {
+                            label: "FIRST",
+                            style: "first",
+                            tooltip: "First time this user writes here".to_owned(),
+                        });
                     }
                 }
                 if let Some(bits) = chat.bits {
-                    marks.push(Mark { label: "BITS", style: "bits", tooltip: format!("Cheered {bits} bits") });
+                    marks.push(Mark {
+                        label: "BITS",
+                        style: "bits",
+                        tooltip: format!("Cheered {bits} bits"),
+                    });
                 }
                 if let Some((name, text)) = &chat.reply_to {
                     imp.reply.built().set_text(&format!("replying to {name}"));
@@ -211,13 +233,25 @@ impl Row {
         }
         if line.is_deleted() {
             classes.push("deleted");
-            marks.push(Mark { label: "message deleted", style: "deleted", tooltip: "A moderator deleted this message".to_owned() });
+            marks.push(Mark {
+                label: "message deleted",
+                style: "deleted",
+                tooltip: "A moderator deleted this message".to_owned(),
+            });
         }
         imp.name.built().set_visible(shown_name);
         imp.time.built().set_visible(settings.show_timestamps);
-        let clock = if settings.clock_24h { "%H:%M" } else { "%I:%M %p" };
-        imp.time.built().set_text(&data.at.format(clock).to_string());
-        imp.time.built().set_tooltip_text(Some(&data.at.format("%A %e %B %Y, %H:%M").to_string()));
+        let clock = if settings.clock_24h {
+            "%H:%M"
+        } else {
+            "%I:%M %p"
+        };
+        imp.time
+            .built()
+            .set_text(&data.at.format(clock).to_string());
+        imp.time
+            .built()
+            .set_tooltip_text(Some(&data.at.format("%A %e %B %Y, %H:%M").to_string()));
         self.set_marks(&marks);
         self.set_css_classes(&classes);
         imp.body.built().set_content(&bodies.text);
@@ -230,7 +264,9 @@ impl Row {
         let handler = line.connect_notify_local(Some("deleted"), move |line, _| {
             this.deleted(line.is_deleted());
         });
-        imp.handlers.borrow_mut().push((line.upcast_ref::<glib::Object>().clone(), handler));
+        imp.handlers
+            .borrow_mut()
+            .push((line.upcast_ref::<glib::Object>().clone(), handler));
     }
 
     /// Forgets the message; the row shows nothing until it is bound again.
@@ -313,7 +349,9 @@ impl Row {
 
     /// Opens a link of the message in the application the system picks.
     fn open(&self, uri: &str) {
-        let window = self.ancestor(gtk::Window::static_type()).and_downcast::<gtk::Window>();
+        let window = self
+            .ancestor(gtk::Window::static_type())
+            .and_downcast::<gtk::Window>();
         let launcher = gtk::UriLauncher::new(uri);
         launcher.launch(window.as_ref(), None::<&gio::Cancellable>, |result| {
             if let Err(error) = result {
@@ -332,7 +370,14 @@ impl Row {
         popover.set_parent(self);
         let rect = picture
             .compute_bounds(self)
-            .map(|bounds| gdk::Rectangle::new(bounds.x() as i32, bounds.y() as i32, bounds.width().ceil() as i32, bounds.height().ceil() as i32))
+            .map(|bounds| {
+                gdk::Rectangle::new(
+                    bounds.x() as i32,
+                    bounds.y() as i32,
+                    bounds.width().ceil() as i32,
+                    bounds.height().ceil() as i32,
+                )
+            })
             .unwrap_or_else(|| gdk::Rectangle::new(0, 0, 0, 0));
         popover.set_pointing_to(Some(&rect));
         popover.popup();

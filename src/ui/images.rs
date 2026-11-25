@@ -17,10 +17,10 @@ use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 
-use super::animated::{AnimationClock, AnimatedPaintable};
+use super::animated::{AnimatedPaintable, AnimationClock};
 use super::overlay::OverlayPaintable;
-use crate::emotes::decode::Decoded;
 use crate::emotes::Emote;
+use crate::emotes::decode::Decoded;
 
 /// How the rows want their images right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +52,9 @@ glib::wrapper! {
 #[derive(Default)]
 struct SlotImp {
     inner: RefCell<Option<gdk::Paintable>>,
+    /// The invalidation handlers on the paintable inside, so that the slot says
+    /// what it says: the picture holds the slot, not the paintable itself.
+    watched: RefCell<Vec<(gdk::Paintable, glib::SignalHandlerId)>>,
 }
 
 #[glib::object_subclass]
@@ -61,7 +64,11 @@ impl ObjectSubclass for SlotImp {
     type Interfaces = (gdk::Paintable,);
 }
 
-impl ObjectImpl for SlotImp {}
+impl ObjectImpl for SlotImp {
+    fn dispose(&self) {
+        self.unwatch();
+    }
+}
 
 impl PaintableImpl for SlotImp {
     /// Never static, whatever the image inside says. The slot is empty until the
@@ -75,15 +82,24 @@ impl PaintableImpl for SlotImp {
     }
 
     fn intrinsic_width(&self) -> i32 {
-        self.inner.borrow().as_ref().map_or(1, |p| p.intrinsic_width())
+        self.inner
+            .borrow()
+            .as_ref()
+            .map_or(1, |p| p.intrinsic_width())
     }
 
     fn intrinsic_height(&self) -> i32 {
-        self.inner.borrow().as_ref().map_or(1, |p| p.intrinsic_height())
+        self.inner
+            .borrow()
+            .as_ref()
+            .map_or(1, |p| p.intrinsic_height())
     }
 
     fn intrinsic_aspect_ratio(&self) -> f64 {
-        self.inner.borrow().as_ref().map_or(1.0, |p| p.intrinsic_aspect_ratio())
+        self.inner
+            .borrow()
+            .as_ref()
+            .map_or(1.0, |p| p.intrinsic_aspect_ratio())
     }
 
     fn snapshot(&self, snapshot: &gdk::Snapshot, width: f64, height: f64) {
@@ -95,16 +111,45 @@ impl PaintableImpl for SlotImp {
 
 impl SlotPaintable {
     fn set(&self, inner: gdk::Paintable) {
-        self.imp().inner.replace(Some(inner));
+        let imp = self.imp();
+        imp.unwatch();
+        // Whatever the paintable inside says about itself, the slot says too:
+        // an animated paintable says so for every frame, and a picture that
+        // only ever holds the slot would never hear of it otherwise.
+        let weak = self.downgrade();
+        let contents = inner.connect_invalidate_contents(move |_| {
+            if let Some(slot) = weak.upgrade() {
+                slot.invalidate_contents();
+            }
+        });
+        let weak = self.downgrade();
+        let size = inner.connect_invalidate_size(move |_| {
+            if let Some(slot) = weak.upgrade() {
+                slot.invalidate_size();
+            }
+        });
+        *imp.watched.borrow_mut() = vec![(inner.clone(), contents), (inner.clone(), size)];
+        imp.inner.replace(Some(inner));
         self.invalidate_contents();
         self.invalidate_size();
     }
 
     /// Drops the decoded frames; the slot is empty again, as before the first load.
     fn clear(&self) {
-        self.imp().inner.replace(None);
+        let imp = self.imp();
+        imp.unwatch();
+        imp.inner.replace(None);
         self.invalidate_contents();
         self.invalidate_size();
+    }
+}
+
+impl SlotImp {
+    /// Lets go of the paintable inside, together with this slot's say in it.
+    fn unwatch(&self) {
+        for (inner, handler) in self.watched.borrow_mut().drain(..) {
+            glib::signal_handler_disconnect(&inner, handler);
+        }
     }
 }
 
@@ -207,7 +252,11 @@ impl ImageStore {
     /// needed, and the room its placeholder reserves.
     pub fn place(&self, emotes: &[Emote], options: ImageOptions) -> Option<PlacedImage> {
         let (base, modifiers) = emotes.split_first()?;
-        let url = |emote: &Emote| emote.source.url(options.scale, options.dark, options.animated);
+        let url = |emote: &Emote| {
+            emote
+                .source
+                .url(options.scale, options.dark, options.animated)
+        };
         let base = self.entry(&url(base)?, base.size);
         let modifiers: Vec<gdk::Paintable> = modifiers
             .iter()
@@ -219,18 +268,21 @@ impl ImageStore {
         let (width, height) = if intrinsic.0 > 0 {
             fit(intrinsic.0, intrinsic.1, options.emote_size)
         } else {
-            base.guess
-                .get()
-                .map_or((options.emote_size.max(1), options.emote_size.max(1)), |(w, h)| {
-                    fit(w as i32, h as i32, options.emote_size)
-                })
+            base.guess.get().map_or(
+                (options.emote_size.max(1), options.emote_size.max(1)),
+                |(w, h)| fit(w as i32, h as i32, options.emote_size),
+            )
         };
         let paintable = if modifiers.is_empty() {
             base.slot.clone().upcast()
         } else {
             OverlayPaintable::new(base.slot.clone().upcast(), &modifiers).upcast()
         };
-        Some(PlacedImage { paintable, width, height })
+        Some(PlacedImage {
+            paintable,
+            width,
+            height,
+        })
     }
 
     fn entry(&self, url: &str, guess: Option<(u32, u32)>) -> Arc<Entry> {
@@ -245,7 +297,12 @@ impl ImageStore {
         entry.used.set(tick);
         let ask = match entry.state.get() {
             State::Missing => Some(None),
-            State::Failed if entry.failed_at.get().is_none_or(|at| at.elapsed() >= RETRY_AFTER) => {
+            State::Failed
+                if entry
+                    .failed_at
+                    .get()
+                    .is_none_or(|at| at.elapsed() >= RETRY_AFTER) =>
+            {
                 Some(None)
             }
             // The frames are gone but the file is kept: decode it again, no network.
@@ -291,13 +348,20 @@ impl ImageStore {
         };
         // A placeholder sized from a guess (square, or the provider's number)
         // changes when the image says otherwise.
-        let guessed = entry.guess.get().map_or((decoded.height, decoded.height), |size| size);
+        let guessed = entry
+            .guess
+            .get()
+            .map_or((decoded.height, decoded.height), |size| size);
         if guessed != (decoded.width, decoded.height) {
             (self.changed)();
         }
-        entry.intrinsic.set((decoded.width as i32, decoded.height as i32));
+        entry
+            .intrinsic
+            .set((decoded.width as i32, decoded.height as i32));
         let bytes = decoded.rgba_bytes();
-        entry.slot.set(AnimatedPaintable::from_decoded(&decoded, &self.clock).upcast());
+        entry
+            .slot
+            .set(AnimatedPaintable::from_decoded(&decoded, &self.clock).upcast());
         entry.state.set(State::Ready);
         entry.bytes.set(bytes);
         self.used.set(self.used.get() + bytes);
@@ -307,7 +371,8 @@ impl ImageStore {
 
     fn forget_file(&self, entry: &Entry) {
         if let Some(bytes) = entry.encoded.borrow_mut().take() {
-            self.encoded_used.set(self.encoded_used.get().saturating_sub(bytes.len()));
+            self.encoded_used
+                .set(self.encoded_used.get().saturating_sub(bytes.len()));
         }
     }
 
@@ -321,7 +386,11 @@ impl ImageStore {
     /// nothing else if the rows keep their side. For the tests.
     #[cfg(test)]
     pub(crate) fn lent(&self) -> usize {
-        self.entries.borrow().values().filter(|entry| entry.slot.ref_count() > 1).count()
+        self.entries
+            .borrow()
+            .values()
+            .filter(|entry| entry.slot.ref_count() > 1)
+            .count()
     }
 
     /// The URLs of the images held outside the store; for the tests.
@@ -351,7 +420,8 @@ impl ImageStore {
             };
             entry.slot.clear();
             entry.state.set(State::Stowed);
-            self.used.set(self.used.get().saturating_sub(entry.bytes.replace(0)));
+            self.used
+                .set(self.used.get().saturating_sub(entry.bytes.replace(0)));
         }
     }
 
@@ -391,7 +461,7 @@ mod tests {
 
     use super::*;
     use crate::emotes::Provider;
-    use crate::emotes::decode::{DecodedFrame, Format, FOREVER};
+    use crate::emotes::decode::{DecodedFrame, FOREVER, Format};
 
     const OPTIONS: ImageOptions = ImageOptions {
         scale: 1,
@@ -472,7 +542,12 @@ mod tests {
                     Box::new(move || counter.set(counter.get() + 1))
                 },
             );
-            Harness { store, fetched, decoded, changed }
+            Harness {
+                store,
+                fetched,
+                decoded,
+                changed,
+            }
         }
 
         fn fetches(&self) -> usize {
@@ -498,7 +573,10 @@ mod tests {
         let paintable = slot.clone().upcast::<gdk::Paintable>();
         // Empty: 1x1 and transparent, and not static although nothing changes yet.
         assert!(paintable.flags().is_empty());
-        assert_eq!((paintable.intrinsic_width(), paintable.intrinsic_height()), (1, 1));
+        assert_eq!(
+            (paintable.intrinsic_width(), paintable.intrinsic_height()),
+            (1, 1)
+        );
         let contents = count_invalidations(&paintable, "invalidate-contents");
         let sizes = count_invalidations(&paintable, "invalidate-size");
         let image = AnimatedPaintable::from_decoded(&frames(2, 1), &AnimationClock::default());
@@ -506,12 +584,59 @@ mod tests {
         assert!(image.flags().contains(gdk::PaintableFlags::STATIC_CONTENTS));
         slot.set(image.clone().upcast());
         assert_eq!((contents.get(), sizes.get()), (1, 1));
-        assert_eq!((paintable.intrinsic_width(), paintable.intrinsic_height()), (2, 1));
+        assert_eq!(
+            (paintable.intrinsic_width(), paintable.intrinsic_height()),
+            (2, 1)
+        );
         assert!(paintable.flags().is_empty());
         // The frames leave again: another round, and the size is back to 1x1.
         slot.clear();
         assert_eq!((contents.get(), sizes.get()), (2, 2));
-        assert_eq!((paintable.intrinsic_width(), paintable.intrinsic_height()), (1, 1));
+        assert_eq!(
+            (paintable.intrinsic_width(), paintable.intrinsic_height()),
+            (1, 1)
+        );
+    }
+
+    #[test]
+    fn the_slot_passes_the_animation_along() {
+        let slot: SlotPaintable = glib::Object::new();
+        let paintable = slot.clone().upcast::<gdk::Paintable>();
+        let contents = count_invalidations(&paintable, "invalidate-contents");
+        // Two frames: the paintable inside is an animation that says itself
+        // again for every frame, and the slot has to repeat that.
+        let animated = Arc::new(Decoded {
+            format: Format::Png,
+            width: 2,
+            height: 1,
+            frames: vec![
+                DecodedFrame {
+                    delay: Duration::from_millis(80),
+                    rgba: vec![0; 8],
+                },
+                DecodedFrame {
+                    delay: Duration::from_millis(80),
+                    rgba: vec![0; 8],
+                },
+            ],
+        });
+        let image = AnimatedPaintable::from_decoded(&animated, &AnimationClock::default());
+        assert!(!image.flags().contains(gdk::PaintableFlags::STATIC_CONTENTS));
+        slot.set(image.clone().upcast());
+        contents.set(0);
+        // What the clock does when a frame is due.
+        image.invalidate_contents();
+        assert_eq!(
+            contents.get(),
+            1,
+            "the slot forwards what is inside its say"
+        );
+        // Out again: clearing says so on its own, and the paintable inside may
+        // keep saying so, but the slot does not repeat it any more.
+        slot.clear();
+        assert_eq!(contents.get(), 2);
+        image.invalidate_contents();
+        assert_eq!(contents.get(), 2);
     }
 
     #[test]
@@ -524,7 +649,10 @@ mod tests {
         let a_again_fired = count_invalidations(&a_again.paintable, "invalidate-contents");
         // Square until the image says otherwise; the provider's number when it has one.
         assert_eq!((a.width, a.height), (28, 28));
-        let wide = h.store.place(&[emote("w", Some((85, 32)))], OPTIONS).unwrap();
+        let wide = h
+            .store
+            .place(&[emote("w", Some((85, 32)))], OPTIONS)
+            .unwrap();
         assert_eq!((wide.width, wide.height), (74, 28));
         assert_eq!(*h.fetched.borrow(), vec![url("a"), url("w")]);
         assert!(h.decoded.borrow().is_empty());

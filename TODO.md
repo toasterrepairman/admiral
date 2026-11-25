@@ -472,6 +472,31 @@ All of this arrives as parsed types from `twitch-irc` and is dropped today by th
 
 ---
 
+## 11. First bugfix pass (2026-11-25 live feedback)
+
+- [x] **Completion took the keyboard.** When the list came up, the popover took
+  the key focus: every letter went to the list and Enter activated the row it
+  had picked. (GTK 4.20 no longer has a `modal` property on popovers — the old
+  fix idea is moot.) Now the popover and its rows can take no key focus at all,
+  and Escape closes the list from the entry. Where the keys go cannot be
+  watched on Xvfb (no window manager); confirmed by use.
+- [x] **Tabs did not fill the headerbar.** The tab bar sat in the title widget,
+  cramped and right-aligned. It now lives in the toolbar view under the header,
+  takes the whole width, and with at most one tab open it hides, leaving the
+  plain "Admiral" title.
+- [x] **Animated emotes barely played.** The slot paintable that the picture
+  actually shows never passed on the inner paintable's invalidations, so no
+  frame after the first was drawn, the shared clock saw nothing on screen and
+  went idle. The slot forwards them now.
+- [x] **The Connect/Disconnect button is gone.** Opening a channel and closing
+  its tab did the same job; the banner and status pages still say what the
+  channel is doing.
+- [x] **Messages read as chat now.** Every message sits in its own padded,
+  rounded container, and the metadata is one flush-left line (time, badges,
+  name — the name used to sit centred in its stretched label).
+
+---
+
 ## Open decisions
 
 | # | Decision | Recommendation |

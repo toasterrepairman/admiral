@@ -54,7 +54,6 @@ impl ApplicationWindowImpl for WindowImp {}
 
 impl adw::subclass::prelude::AdwApplicationWindowImpl for WindowImp {}
 
-
 impl MainWindow {
     pub fn new(app: &adw::Application, core: &AppCore) -> Self {
         let window: MainWindow = glib::Object::new();
@@ -67,7 +66,11 @@ impl MainWindow {
     /// An empty tab, in front, with the keyboard in its channel field.
     pub fn new_tab(&self) -> adw::TabPage {
         let imp = self.imp();
-        let core = imp.core.borrow().clone().expect("the window is made over a core");
+        let core = imp
+            .core
+            .borrow()
+            .clone()
+            .expect("the window is made over a core");
         let view = ChatView::new(&core);
         self.adopt(&view);
         let page = imp.tabs.built().append(&view);
@@ -87,7 +90,11 @@ impl MainWindow {
             return;
         }
         let imp = self.imp();
-        let core = imp.core.borrow().clone().expect("the window is made over a core");
+        let core = imp
+            .core
+            .borrow()
+            .clone()
+            .expect("the window is made over a core");
         let mut empty = None;
         for (page, view) in self.chats() {
             match view.login() {
@@ -149,9 +156,15 @@ impl MainWindow {
     /// What a chat view says to the window.
     fn adopt(&self, view: &ChatView) {
         let window = self.clone();
-        view.connect_open_channel(clone!(#[weak] window, #[upgrade_or] return, move |_, channel: &str| {
-            window.open(channel);
-        }));
+        view.connect_open_channel(clone!(
+            #[weak]
+            window,
+            #[upgrade_or]
+            return,
+            move |_, channel: &str| {
+                window.open(channel);
+            }
+        ));
     }
 
     /// The widgets, and what they say.
@@ -173,7 +186,8 @@ impl MainWindow {
         overview.connect_create_tab(clone!(
             #[weak]
             window,
-            #[upgrade_or] unreachable!("the overview belongs to the window"),
+            #[upgrade_or]
+            unreachable!("the overview belongs to the window"),
             move |_| window.new_tab()
         ));
         let toast = adw::ToastOverlay::new();
@@ -197,18 +211,26 @@ impl MainWindow {
         button.set_tooltip_text(Some("Menu"));
         header.pack_end(&button);
 
-        // The tabs, and the channels.
+        // The tabs, and the channels. The bar goes under the header, where it
+        // can take the whole width; with at most one tab it hides (autohide)
+        // and the header falls back to the window's title, "Admiral".
         let tab_bar = adw::TabBar::builder()
             .view(&tabs)
             .autohide(true)
             .expand_tabs(true)
             .build();
-        header.set_title_widget(Some(&tab_bar));
+        toolbar.add_top_bar(&tab_bar);
         let channels = favorites::popover(
             core,
-            clone!(#[weak] window, #[upgrade_or] return, move |channel: &str| {
-                window.open(channel);
-            }),
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |channel: &str| {
+                    window.open(channel);
+                }
+            ),
         );
         let button = gtk::MenuButton::builder()
             .icon_name("user-bookmarks-symbolic")
@@ -221,47 +243,156 @@ impl MainWindow {
         imp.tabs.set(tabs.clone()).expect("set once");
 
         // Tabs come and go.
-        tabs.connect_close_page(clone!(#[weak] window, #[upgrade_or] return glib::Propagation::Proceed, move |tabs, page| {
-            window.forget(page);
-            tabs.close_page_finish(page, true);
-            glib::Propagation::Stop
-        }));
-        tabs.connect_n_pages_notify(clone!(#[weak] window, #[upgrade_or] return, move |tabs| {
-            if tabs.n_pages() == 0 {
-                window.new_tab();
+        tabs.connect_close_page(clone!(
+            #[weak]
+            window,
+            #[upgrade_or]
+            return glib::Propagation::Proceed,
+            move |tabs, page| {
+                window.forget(page);
+                tabs.close_page_finish(page, true);
+                glib::Propagation::Stop
             }
-        }));
-        tabs.connect_selected_page_notify(clone!(#[weak] window, #[upgrade_or] return, move |_| window.save_session()));
-        self.connect_close_request(clone!(#[weak] window, #[upgrade_or] return glib::Propagation::Proceed, move |_| {
-            window.save_session();
-            glib::Propagation::Proceed
-        }));
+        ));
+        tabs.connect_n_pages_notify(clone!(
+            #[weak]
+            window,
+            #[upgrade_or]
+            return,
+            move |tabs| {
+                if tabs.n_pages() == 0 {
+                    window.new_tab();
+                }
+            }
+        ));
+        tabs.connect_selected_page_notify(clone!(
+            #[weak]
+            window,
+            #[upgrade_or]
+            return,
+            move |_| window.save_session()
+        ));
+        self.connect_close_request(clone!(
+            #[weak]
+            window,
+            #[upgrade_or]
+            return glib::Propagation::Proceed,
+            move |_| {
+                window.save_session();
+                glib::Propagation::Proceed
+            }
+        ));
 
         // What the core says.
-        self.connect_scale_factor_notify(clone!(#[weak] core, #[upgrade_or] return, move |window| {
-            core.set_scale(window.scale_factor());
-        }));
-        core.connect_settings_changed(clone!(#[weak] core, #[upgrade_or] return, move |_| {
-            style::set_text_scale(core.settings().font_scale);
-        }));
-        core.connect_toast(clone!(#[weak] window, #[upgrade_or] return, move |_, text: &str| {
-            window.imp().toast.built().add_toast(adw::Toast::new(text));
-        }));
+        self.connect_scale_factor_notify(clone!(
+            #[weak]
+            core,
+            #[upgrade_or]
+            return,
+            move |window| {
+                core.set_scale(window.scale_factor());
+            }
+        ));
+        core.connect_settings_changed(clone!(
+            #[weak]
+            core,
+            #[upgrade_or]
+            return,
+            move |_| {
+                style::set_text_scale(core.settings().font_scale);
+            }
+        ));
+        core.connect_toast(clone!(
+            #[weak]
+            window,
+            #[upgrade_or]
+            return,
+            move |_, text: &str| {
+                window.imp().toast.built().add_toast(adw::Toast::new(text));
+            }
+        ));
         // The actions outlive this function, so they keep their own core.
         let core = core.clone();
-        self.action("new-tab", clone!(#[weak] window, #[upgrade_or] return, move |_, _| {
-            window.new_tab();
-        }));
-        self.action("close-tab", clone!(#[weak] window, #[upgrade_or] return, move |_, _| window.close_tab()));
-        self.action("toggle-starred", clone!(#[weak] window, #[upgrade_or] return, move |_, _| window.toggle_starred()));
-        self.action("settings", clone!(#[weak] window, #[upgrade_or] return, move |_, _| settings::dialog(&core).present(Some(&window))));
-        self.action("shortcuts", clone!(#[weak] window, #[upgrade_or] return, move |_, _| settings::shortcuts().present(Some(&window))));
-        self.action("about", clone!(#[weak] window, #[upgrade_or] return, move |_, _| settings::about().present(Some(&window))));
-        self.action("quit", clone!(#[weak] window, #[upgrade_or] return, move |_, _| window.close()));
+        self.action(
+            "new-tab",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| {
+                    window.new_tab();
+                }
+            ),
+        );
+        self.action(
+            "close-tab",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| window.close_tab()
+            ),
+        );
+        self.action(
+            "toggle-starred",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| window.toggle_starred()
+            ),
+        );
+        self.action(
+            "settings",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| settings::dialog(&core).present(Some(&window))
+            ),
+        );
+        self.action(
+            "shortcuts",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| settings::shortcuts().present(Some(&window))
+            ),
+        );
+        self.action(
+            "about",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| settings::about().present(Some(&window))
+            ),
+        );
+        self.action(
+            "quit",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| window.close()
+            ),
+        );
     }
 
     /// An action of the window, without a parameter.
-    fn action(&self, name: &str, activate: impl Fn(&gio::SimpleAction, Option<&glib::Variant>) + 'static) {
+    fn action(
+        &self,
+        name: &str,
+        activate: impl Fn(&gio::SimpleAction, Option<&glib::Variant>) + 'static,
+    ) {
         let action = gio::SimpleAction::new(name, None);
         action.connect_activate(activate);
         self.add_action(&action);

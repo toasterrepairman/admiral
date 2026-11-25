@@ -9,20 +9,20 @@ use adw::prelude::*;
 use chrono::{Local, NaiveDate};
 use glib::clone;
 use gtk::gdk;
+use gtk::gio;
 use gtk::glib;
 use gtk::subclass::prelude::*;
-use gtk::gio;
 
 use super::Built;
 use super::completion::Completion;
 use super::favorites::set_star_icon;
 use super::model::{LineModel, Sectioned};
 use super::row::Row;
-use crate::signal::connect;
 use crate::config::login;
 use crate::connection::State;
 use crate::core::AppCore;
 use crate::line::Line;
+use crate::signal::connect;
 
 /// How long after the last scroll event scrolling counts as the user's. A scroll
 /// the app makes itself never does.
@@ -76,9 +76,6 @@ pub struct ChatImp {
     entry: OnceCell<gtk::Entry>,
     star: OnceCell<gtk::ToggleButton>,
     modes: OnceCell<gtk::Label>,
-    button: OnceCell<gtk::Button>,
-    spinner: OnceCell<gtk::Spinner>,
-    button_label: OnceCell<gtk::Label>,
     banner: OnceCell<adw::Banner>,
     stack: OnceCell<gtk::Stack>,
     selection: OnceCell<gtk::SingleSelection>,
@@ -117,22 +114,27 @@ impl ObjectImpl for ChatImp {
     }
 
     fn signals() -> &'static [glib::subclass::Signal] {
-        static SIGNALS: std::sync::OnceLock<Vec<glib::subclass::Signal>> = std::sync::OnceLock::new();
+        static SIGNALS: std::sync::OnceLock<Vec<glib::subclass::Signal>> =
+            std::sync::OnceLock::new();
         SIGNALS.get_or_init(|| {
-            vec![glib::subclass::Signal::builder("open-channel")
-                .param_types([String::static_type()])
-                .build()]
+            vec![
+                glib::subclass::Signal::builder("open-channel")
+                    .param_types([String::static_type()])
+                    .build(),
+            ]
         })
     }
 
     fn properties() -> &'static [glib::ParamSpec] {
         static PROPERTIES: std::sync::OnceLock<Vec<glib::ParamSpec>> = std::sync::OnceLock::new();
         PROPERTIES.get_or_init(|| {
-            vec![glib::ParamSpecString::builder("channel")
-                .nick("Channel")
-                .blurb("The channel shown, as a login; empty while the page is empty")
-                .read_only()
-                .build()]
+            vec![
+                glib::ParamSpecString::builder("channel")
+                    .nick("Channel")
+                    .blurb("The channel shown, as a login; empty while the page is empty")
+                    .read_only()
+                    .build(),
+            ]
         })
     }
 
@@ -150,7 +152,6 @@ impl ObjectImpl for ChatImp {
             glib::signal_handler_disconnect(&object, handler);
         }
     }
-
 }
 
 impl gtk::subclass::box_::BoxImpl for ChatImp {}
@@ -198,7 +199,10 @@ impl ChatView {
     }
 
     /// The reader named another channel for this page; the window opens it.
-    pub fn connect_open_channel<F: Fn(&Self, &str) + 'static>(&self, handle: F) -> glib::SignalHandlerId {
+    pub fn connect_open_channel<F: Fn(&Self, &str) + 'static>(
+        &self,
+        handle: F,
+    ) -> glib::SignalHandlerId {
         connect(self, "open-channel", move |view: &Self, channel: String| {
             handle(view, &channel)
         })
@@ -219,14 +223,20 @@ impl ChatView {
             return;
         };
         let view = self.clone();
-        page.connect_selected_notify(clone!(#[weak] view, #[upgrade_or] return, move |page| {
-            if page.is_selected() {
-                page.set_needs_attention(false);
-                if view.imp().following.get() {
-                    view.follow_later();
+        page.connect_selected_notify(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |page| {
+                if page.is_selected() {
+                    page.set_needs_attention(false);
+                    if view.imp().following.get() {
+                        view.follow_later();
+                    }
                 }
             }
-        }));
+        ));
     }
 
     /// Stars the channel, or stops starring it.
@@ -261,19 +271,9 @@ impl ChatView {
         modes.set_valign(gtk::Align::Center);
         modes.set_tooltip_text(Some("What Twitch asks of chatters here"));
 
-        let spinner = gtk::Spinner::builder().spinning(true).visible(false).build();
-        let label = gtk::Label::new(Some("Connect"));
-        // Wide enough for "Disconnect": the button keeps its size when it changes.
-        label.set_width_chars(10);
-        let inside = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        inside.append(&spinner);
-        inside.append(&label);
-        let button = gtk::Button::builder().child(&inside).valign(gtk::Align::Center).build();
-
         bar.append(&entry);
         bar.append(&star);
         bar.append(&modes);
-        bar.append(&button);
 
         let banner = adw::Banner::builder().revealed(false).build();
         banner.set_button_label(None::<&str>);
@@ -292,30 +292,42 @@ impl ChatView {
 
         let factory = gtk::SignalListItemFactory::new();
         let view = self.clone();
-        factory.connect_setup(clone!(#[weak] view, #[upgrade_or] return, move |_, item| {
-            let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
-            let Some(core) = view.imp().core.borrow().clone() else {
-                return;
-            };
-            let row = Row::new(&core);
-            item.set_child(Some(&row));
-            item.set_selectable(false);
-            item.set_activatable(false);
-        }));
+        factory.connect_setup(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_, item| {
+                let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
+                let Some(core) = view.imp().core.borrow().clone() else {
+                    return;
+                };
+                let row = Row::new(&core);
+                item.set_child(Some(&row));
+                item.set_selectable(false);
+                item.set_activatable(false);
+            }
+        ));
         let view = self.clone();
-        factory.connect_bind(clone!(#[weak] view, #[upgrade_or] return, move |_, item| {
-            let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
-                return;
-            };
-            let (Some(row), Some(line)) = (
-                item.child().and_downcast::<Row>(),
-                item.item().and_downcast::<Line>(),
-            ) else {
-                return;
-            };
-            let channel = view.imp().channel.borrow().clone().unwrap_or_default();
-            row.bind(&channel, &line);
-        }));
+        factory.connect_bind(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_, item| {
+                let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+                    return;
+                };
+                let (Some(row), Some(line)) = (
+                    item.child().and_downcast::<Row>(),
+                    item.item().and_downcast::<Line>(),
+                ) else {
+                    return;
+                };
+                let channel = view.imp().channel.borrow().clone().unwrap_or_default();
+                row.bind(&channel, &line);
+            }
+        ));
         factory.connect_unbind(|_, item| {
             if let Some(row) = item
                 .downcast_ref::<gtk::ListItem>()
@@ -329,7 +341,9 @@ impl ChatView {
         // The day a message belongs to, before the first message of the day.
         let headers = gtk::SignalListItemFactory::new();
         headers.connect_setup(|_, item| {
-            let header = item.downcast_ref::<gtk::ListHeader>().expect("a list header");
+            let header = item
+                .downcast_ref::<gtk::ListHeader>()
+                .expect("a list header");
             let label = gtk::Label::new(None);
             label.add_css_class("date-header");
             label.set_xalign(0.0);
@@ -405,9 +419,6 @@ impl ChatView {
         imp.entry.set(entry).expect("set once");
         imp.star.set(star).expect("set once");
         imp.modes.set(modes).expect("set once");
-        imp.button.set(button).expect("set once");
-        imp.spinner.set(spinner).expect("set once");
-        imp.button_label.set(label).expect("set once");
         imp.banner.set(banner).expect("set once");
         imp.stack.set(stack).expect("set once");
         imp.selection.set(selection).expect("set once");
@@ -431,19 +442,32 @@ impl ChatView {
         let completion = Completion::new(
             core,
             entry,
-            clone!(#[weak] view, #[upgrade_or] return, move |channel: &str| {
-                view.open(channel);
-            }),
+            clone!(
+                #[weak]
+                view,
+                #[upgrade_or]
+                return,
+                move |channel: &str| {
+                    view.open(channel);
+                }
+            ),
         );
         *imp.completion.borrow_mut() = Some(completion);
-        entry.connect_activate(clone!(#[weak] view, #[upgrade_or] return, move |_| view.activate()));
+        entry.connect_activate(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_| view.activate()
+        ));
 
         // Page up and page down scroll the chat from the channel field.
         let keys = gtk::EventControllerKey::new();
         keys.connect_key_pressed(clone!(
             #[weak]
             view,
-            #[upgrade_or] return glib::Propagation::Proceed,
+            #[upgrade_or]
+            return glib::Propagation::Proceed,
             move |_, key, _, _| {
                 let scroll = match key {
                     gdk::Key::Page_Up => gtk::ScrollType::PageUp,
@@ -457,49 +481,114 @@ impl ChatView {
         ));
         entry.add_controller(keys);
 
-        imp.star.built().connect_toggled(clone!(#[weak] view, #[upgrade_or] return, move |button| {
-            view.starred(button.is_active());
-        }));
-        imp.button.built().connect_clicked(clone!(#[weak] view, #[upgrade_or] return, move |_| view.button()));
-        imp.banner.built().connect_button_clicked(clone!(#[weak] view, #[upgrade_or] return, move |_| view.retry()));
-        imp.retry.built().connect_clicked(clone!(#[weak] view, #[upgrade_or] return, move |_| view.retry()));
-        imp.pill_button.built().connect_clicked(clone!(#[weak] view, #[upgrade_or] return, move |_| {
-            view.imp().following.set(true);
-            view.follow_later();
-        }));
-
-        core.connect_channel_changed(clone!(#[weak] view, #[upgrade_or] return, move |_, login: &str| {
-            if view.imp().channel.borrow().as_deref() == Some(login) {
-                view.refresh();
+        imp.star.built().connect_toggled(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |button| {
+                view.starred(button.is_active());
             }
-        }));
-        core.connect_favorites_changed(clone!(#[weak] view, #[upgrade_or] return, move |_| view.refresh_star()));
+        ));
+        imp.banner.built().connect_button_clicked(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_| view.retry()
+        ));
+        imp.retry.built().connect_clicked(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_| view.retry()
+        ));
+        imp.pill_button.built().connect_clicked(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_| {
+                view.imp().following.set(true);
+                view.follow_later();
+            }
+        ));
+
+        core.connect_channel_changed(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_, login: &str| {
+                if view.imp().channel.borrow().as_deref() == Some(login) {
+                    view.refresh();
+                }
+            }
+        ));
+        core.connect_favorites_changed(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_| view.refresh_star()
+        ));
 
         // Where the list is scrolled. The adjustment says when it moved; whether
         // that was the reader is known from what the reader does to it.
         let scrolled = imp.scrolled.built();
         let adjustment = scrolled.vadjustment();
-        adjustment.connect_value_changed(clone!(#[weak] view, #[upgrade_or] return, move |_| view.scrolled()));
-        adjustment.connect_upper_notify(clone!(#[weak] view, #[upgrade_or] return, move |_| view.resized()));
-        adjustment.connect_page_size_notify(clone!(#[weak] view, #[upgrade_or] return, move |_| view.resized()));
+        adjustment.connect_value_changed(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_| view.scrolled()
+        ));
+        adjustment.connect_upper_notify(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_| view.resized()
+        ));
+        adjustment.connect_page_size_notify(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_| view.resized()
+        ));
 
         // A wheel or a touchpad anywhere over the chat. Seen first, as the view
         // is above the scrolled window.
         let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
         wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
-        wheel.connect_scroll(clone!(#[weak] view, #[upgrade_or] return glib::Propagation::Proceed, move |_, _, _| {
-            view.user_scrolled();
-            glib::Propagation::Proceed
-        }));
+        wheel.connect_scroll(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return glib::Propagation::Proceed,
+            move |_, _, _| {
+                view.user_scrolled();
+                glib::Propagation::Proceed
+            }
+        ));
         self.add_controller(wheel);
 
         // The scrollbar's trough and buttons.
         let drag = gtk::EventControllerLegacy::new();
         drag.set_propagation_phase(gtk::PropagationPhase::Capture);
-        drag.connect_event(clone!(#[weak] view, #[upgrade_or] return glib::Propagation::Proceed, move |_, event| {
-            view.scrollbar(event);
-            glib::Propagation::Proceed
-        }));
+        drag.connect_event(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return glib::Propagation::Proceed,
+            move |_, event| {
+                view.scrollbar(event);
+                glib::Propagation::Proceed
+            }
+        ));
         scrolled.vscrollbar().add_controller(drag);
     }
 
@@ -524,33 +613,9 @@ impl ChatView {
         self.open(&text);
         // The field names the channel of its own page, whatever was opened.
         let channel = self.login();
-        imp.entry.built().set_text(channel.as_deref().unwrap_or_default());
-    }
-
-    /// The Connect or Disconnect button.
-    fn button(&self) {
-        let imp = self.imp();
-        let typed = login(&imp.entry.built().text());
-        let channel = self.login();
-        if !typed.is_empty() && channel.as_deref() != Some(typed.as_str()) {
-            // Another channel is in the field: that one is opened.
-            self.activate();
-            return;
-        }
-        let Some(login) = channel else {
-            return;
-        };
-        let joined = matches!(
-            imp.core.borrow().as_ref().map(|core| core.state(&login)),
-            Some(State::Connected)
-        );
-        if joined {
-            if let Some(core) = imp.core.borrow().as_ref() {
-                core.part(&login);
-            }
-        } else {
-            self.open(&login);
-        }
+        imp.entry
+            .built()
+            .set_text(channel.as_deref().unwrap_or_default());
     }
 
     /// A retry: the channel is asked for again.
@@ -603,7 +668,6 @@ impl ChatView {
         let name = channel
             .as_deref()
             .map_or("Twitch".to_owned(), |login| format!("#{login}"));
-        let busy = matches!(state, State::Connecting | State::Reconnecting);
 
         let page = match (&state, lines) {
             (State::Connecting | State::Reconnecting, false) => "connecting",
@@ -628,8 +692,14 @@ impl ChatView {
             "idle" => {
                 let status = imp.idle.built();
                 let (title, description) = match (&channel, &state) {
-                    (None, _) => ("Open a channel".to_owned(), "Type a channel name above and press Enter."),
-                    (Some(_), State::Disconnected) => (format!("Disconnected from {name}"), "Connect to see the chat."),
+                    (None, _) => (
+                        "Open a channel".to_owned(),
+                        "Type a channel name above and press Enter.",
+                    ),
+                    (Some(_), State::Disconnected) => (
+                        format!("Disconnected from {name}"),
+                        "Connect to see the chat.",
+                    ),
                     _ => (format!("Connected to {name}"), "Nothing was said yet."),
                 };
                 status.set_title(&title);
@@ -654,18 +724,6 @@ impl ChatView {
             _ => banner.set_revealed(false),
         }
 
-        imp.spinner.built().set_visible(busy);
-        let button = imp.button.built();
-        button.set_sensitive(channel.is_some() && !busy);
-        let joined = matches!(state, State::Connected);
-        imp.button_label.built().set_label(if joined { "Disconnect" } else { "Connect" });
-        button.set_css_classes(if joined { &[] } else { &["suggested-action"] });
-        button.set_tooltip_text(Some(if joined {
-            "Leave the channel; its messages stay"
-        } else {
-            "Join the channel"
-        }));
-
         imp.modes.built().set_text(&modes);
         imp.modes.built().set_visible(!modes.is_empty());
     }
@@ -682,7 +740,8 @@ impl ChatView {
         let handler = model.connect_items_changed(clone!(
             #[weak]
             view,
-            #[upgrade_or] return,
+            #[upgrade_or]
+            return,
             move |model, position, removed, added| {
                 view.lines_changed(model, position, removed, added);
             }
@@ -765,7 +824,9 @@ impl ChatView {
         } else {
             imp.tries.set(0);
             if imp.strikes.replace(imp.strikes.get() + 1) + 1 <= TRIES {
-                imp.list.built().scroll_to(last, gtk::ListScrollFlags::NONE, None);
+                imp.list
+                    .built()
+                    .scroll_to(last, gtk::ListScrollFlags::NONE, None);
                 self.follow_later();
             } else {
                 imp.strikes.set(0);
@@ -803,9 +864,18 @@ impl ChatView {
             old.remove();
         }
         let view = self.clone();
-        let source = glib::timeout_add_local_once(SETTLE, clone!(#[weak] view, #[upgrade_or] return, move || {
-            view.scroll_settled();
-        }));
+        let source = glib::timeout_add_local_once(
+            SETTLE,
+            clone!(
+                #[weak]
+                view,
+                #[upgrade_or]
+                return,
+                move || {
+                    view.scroll_settled();
+                }
+            ),
+        );
         *imp.settle.borrow_mut() = Some(source);
     }
 
@@ -825,7 +895,9 @@ impl ChatView {
                 imp.holds.set(imp.holds.get() + 1);
                 self.user_scrolled();
             }
-            gdk::EventType::ButtonRelease | gdk::EventType::TouchEnd | gdk::EventType::TouchCancel => {
+            gdk::EventType::ButtonRelease
+            | gdk::EventType::TouchEnd
+            | gdk::EventType::TouchCancel => {
                 imp.holds.set(imp.holds.get().saturating_sub(1));
                 self.user_scrolled();
             }
@@ -888,7 +960,10 @@ impl ChatView {
     /// What the way back to the newest messages says; `None` while it is away.
     pub(crate) fn pill_text(&self) -> Option<String> {
         let imp = self.imp();
-        imp.pill.built().is_visible().then(|| imp.pill_label.built().text().to_string())
+        imp.pill
+            .built()
+            .is_visible()
+            .then(|| imp.pill_label.built().text().to_string())
     }
 
     /// As if the reader pressed the way back.
