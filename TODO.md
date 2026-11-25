@@ -513,6 +513,38 @@ All of this arrives as parsed types from `twitch-irc` and is dropped today by th
 
 ---
 
+## 13. Third bugfix pass (2026-11-25 live feedback, round three)
+
+- [x] **Messages have their container back — the css never reached the rows.**
+  Two selectors were dead on arrival: `.chat-list > chat-row` asked the row to
+  be a direct child of the list, but a `ListView` wraps every item in its own
+  `row` widget (`listview.chat-list > row > chat-row.message`, read off the
+  css node tree), and `.chat-row …` is a class selector, while the row carries
+  `chat-row` only as its css *name*. Every row rule now uses the bare name
+  (`chat-row`, `chat-row.note`, `chat-row.announcement` …), which matches by
+  name wherever the row sits.
+- [x] **The timestamp was never dim at all**, for the same reason: the
+  `.chat-row .time` rules matched nothing, so the time printed at full
+  contrast. It takes `alpha(@view_fg_color, 0.55)` now (the reply line keeps
+  0.62) — quieter than the text, theme-aware on both themes, verified on a
+  dark render.
+- [x] **The tops of tall glyphs (`@`) are no longer cut off.** Some fonts
+  (Inter among them) draw the `@` over the font's ascent, and GTK clips a
+  widget at its own bounds, so ink above the logical line top lost its first
+  pixels. The body now measures the ink headroom of the text (per line, ink
+  against logical extents; the maximum over the lines does not depend on the
+  width the layout wrapped at), asks the row for it, and bottom-aligns the
+  label so the room sits above the text, inside the widget's bounds; the
+  baselines keep step, and inline emotes already reserved their height.
+- [x] **The display tests render with the app's stylesheet from now on.**
+  `style::init` lived only in `main.rs`'s `activate`, so every test window
+  before this pass was styled by the theme alone, and nothing the harness
+  seemed to show about the css was real. The tests attach it now (and one
+  window grew to 800px so all four test days stay on show with the taller
+  cards).
+
+---
+
 ## Open decisions
 
 | # | Decision | Recommendation |

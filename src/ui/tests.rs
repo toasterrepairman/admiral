@@ -156,6 +156,9 @@ fn application() -> adw::Application {
             );
             app.register(gio::Cancellable::NONE)
                 .expect("the application starts");
+            // The real app attaches its css in `activate`; the tests build
+            // their windows without it, so attach it here.
+            crate::ui::style::init(&gtk::gdk::Display::default().expect("a display is needed"));
             app
         })
         .clone()
@@ -529,7 +532,7 @@ fn date_headers_stand_before_the_first_message_of_a_day() {
     on_desktop(|| {
         // Four days of two messages take more than a window of the default
         // height, and the test looks at all of them laid out at once.
-        let shown = Shown::sized(Settings::default(), 600, 700);
+        let shown = Shown::sized(Settings::default(), 600, 800);
         let view = shown.view("forsen");
         // Two messages on each of four days.
         shown.add("forsen", 0, 2, 3);

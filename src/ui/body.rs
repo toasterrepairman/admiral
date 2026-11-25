@@ -153,7 +153,25 @@ impl gtk::subclass::prelude::LayoutManagerImpl for LayoutImp {
             {
                 return (minimum, natural, minimum_baseline, natural_baseline);
             }
-            let size = body.label.measure(orientation, for_size);
+            let (minimum, natural, minimum_baseline, natural_baseline) =
+                body.label.measure(orientation, for_size);
+            // Tall glyphs draw above the logical line; the row asks for that
+            // room so the glyphs keep their tops (see `ink_headroom`).
+            let headroom = body.ink_headroom();
+            let size = (
+                minimum + headroom,
+                natural + headroom,
+                if minimum_baseline > 0 {
+                    minimum_baseline + headroom
+                } else {
+                    minimum_baseline
+                },
+                if natural_baseline > 0 {
+                    natural_baseline + headroom
+                } else {
+                    natural_baseline
+                },
+            );
             body.height.set(for_size, size);
             return size;
         }
@@ -231,7 +249,11 @@ impl ObjectImpl for BodyImp {
         self.label.set_wrap(true);
         self.label.set_wrap_mode(pango::WrapMode::WordChar);
         self.label.set_xalign(0.0);
-        self.label.set_yalign(0.0);
+        // Bottom-aligned: the headroom a tall glyph asks for (`ink_headroom`)
+        // then sits above the text, inside the widget's own bounds, instead of
+        // the text's top line sitting flush at the widget's top edge, where
+        // GTK clips what draws over it.
+        self.label.set_yalign(1.0);
     }
 
     fn dispose(&self) {
@@ -290,6 +312,30 @@ impl BodyImp {
             *line = (font, metrics.height() / pango::SCALE);
         }
         line.1
+    }
+
+    /// How far the text's ink rises above the logical line top, in logical px.
+    /// Tall glyphs (an `@` in fonts like Inter) reach over the font's ascent,
+    /// and GTK clips a widget at its own bounds, so the row must ask for the
+    /// extra room or the tops of such glyphs are cut off. The maximum over the
+    /// lines is taken per line from the label's layout, and does not depend on
+    /// the width the layout was last wrapped at: which glyphs sit on which
+    /// line changes with the width, which of them reach highest does not.
+    fn ink_headroom(&self) -> i32 {
+        let mut iter = self.label.layout().iter();
+        let mut headroom = 0;
+        loop {
+            let Some(_) = iter.line_readonly() else {
+                break;
+            };
+            let (ink, logical) = iter.line_extents();
+            headroom = headroom.max(logical.y() - ink.y());
+            if iter.at_last_line() {
+                break;
+            }
+            iter.next_line();
+        }
+        (headroom + pango::SCALE - 1) / pango::SCALE
     }
 
     fn allocate(&self, width: i32, height: i32, baseline: i32) {
@@ -561,6 +607,13 @@ impl MessageBody {
     #[cfg(test)]
     pub(crate) fn label(&self) -> &gtk::Label {
         &self.imp().label
+    }
+
+    /// The headroom the text on show asks for above the logical line; for
+    /// tests that check tall glyphs keep their tops.
+    #[cfg(test)]
+    pub(crate) fn ink_headroom(&self) -> i32 {
+        self.imp().ink_headroom()
     }
 
     /// Name of the row on show; only worth setting when dumping.

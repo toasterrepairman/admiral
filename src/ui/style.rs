@@ -14,27 +14,28 @@ thread_local! {
 /// The parts of the chat list that never change. A row is a `chat-row` widget with
 /// `message`, `announcement` (+ its colour) or `note` (+ its kind) as classes.
 const BASE_CSS: &str = "
-/* Every message its own container, so the flow reads like chat. */
-.chat-list > chat-row {
+/* Every message its own container, so the flow reads like chat. A row lives
+   inside the list's item wrappers, so these match by the row's css name. */
+chat-row {
   padding: 7px 12px;
   margin: 4px 10px;
   border-radius: 10px;
   background: alpha(@view_fg_color, 0.06);
 }
 
-.chat-row .time,
-.chat-row .reply {
+chat-row .time,
+chat-row .reply {
   font-size: 85%;
   color: alpha(@view_fg_color, 0.62);
 }
 
 /* The time stays out of the feed's way: quieter, at the line's end. */
-.chat-row .time {
-  color: alpha(@view_fg_color, 0.45);
+chat-row .time {
+  color: alpha(@view_fg_color, 0.55);
 }
 
-.chat-row .name,
-.chat-row .note-text {
+chat-row .name,
+chat-row .note-text {
   font-weight: 700;
 }
 
@@ -73,62 +74,62 @@ label.chip.bits {
 }
 
 /* What no chatter wrote: the container of the others, a tighter line. */
-.chat-list > chat-row.note {
+chat-row.note {
   padding: 5px 12px;
 }
 
-.chat-list > chat-row.note.raid {
+chat-row.note.raid {
   background: alpha(@accent_color, 0.12);
 }
 
-.chat-list > chat-row.note.sub {
+chat-row.note.sub {
   background: alpha(@success_color, 0.12);
 }
 
-.chat-list > chat-row.note.notice {
+chat-row.note.notice {
   background: alpha(@warning_color, 0.12);
 }
 
-.chat-list > chat-row.note.timeout,
-.chat-list > chat-row.note.ban,
-.chat-list > chat-row.note.cleared {
+chat-row.note.timeout,
+chat-row.note.ban,
+chat-row.note.cleared {
   background: alpha(@view_fg_color, 0.05);
 }
 
-.chat-list > chat-row.note.timeout label,
-.chat-list > chat-row.note.ban label,
-.chat-list > chat-row.note.cleared label {
+chat-row.note.timeout label,
+chat-row.note.ban label,
+chat-row.note.cleared label {
   color: color-mix(in srgb, @view_fg_color, @view_bg_color 45%);
 }
 
 /* Announcements keep the colour the sender paid for. */
-.chat-list > chat-row.announcement {
+chat-row.announcement {
   background: alpha(@accent_color, 0.10);
   border-left: 3px solid @accent_color;
 }
 
-.chat-list > chat-row.announcement.blue {
+chat-row.announcement.blue {
   background: alpha(#1e90ff, 0.14);
   border-left-color: #1e90ff;
 }
 
-.chat-list > chat-row.announcement.green {
+chat-row.announcement.green {
   background: alpha(#00cf7e, 0.14);
   border-left-color: #00cf7e;
 }
 
-.chat-list > chat-row.announcement.orange {
+chat-row.announcement.orange {
   background: alpha(#ff7f50, 0.16);
   border-left-color: #ff7f50;
 }
 
-.chat-list > chat-row.announcement.purple {
+chat-row.announcement.purple {
   background: alpha(#9146ff, 0.12);
   border-left-color: #9146ff;
 }
 
 /* A message a moderator deleted stays, struck through. */
-.chat-row.deleted .text {
+chat-row.deleted .text {
   text-decoration: line-through;
 }
 
