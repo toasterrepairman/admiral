@@ -49,13 +49,29 @@ pub fn popover(core: &AppCore, open: impl Fn(&str) + 'static) -> gtk::Popover {
     let popover = gtk::Popover::new();
     popover.set_child(Some(&scrolled));
     // Filled whenever it opens, and when a star was clicked meanwhile.
-    popover.connect_map(clone!(#[weak] core, #[weak] list, #[upgrade_or] return, move |popover| {
-        fill(&core, &list);
-        let _ = popover;
-    }));
-    core.connect_favorites_changed(clone!(#[weak] core, #[weak] list, #[upgrade_or] return, move |_| {
-        fill(&core, &list);
-    }));
+    popover.connect_map(clone!(
+        #[weak]
+        core,
+        #[weak]
+        list,
+        #[upgrade_or]
+        return,
+        move |popover| {
+            fill(&core, &list);
+            let _ = popover;
+        }
+    ));
+    core.connect_favorites_changed(clone!(
+        #[weak]
+        core,
+        #[weak]
+        list,
+        #[upgrade_or]
+        return,
+        move |_| {
+            fill(&core, &list);
+        }
+    ));
     popover
 }
 

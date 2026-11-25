@@ -15,8 +15,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use glib::clone;
-use glib::subclass::prelude::*;
 use glib::subclass::Signal;
+use glib::subclass::prelude::*;
 use glib::{JoinHandle, MainContext};
 use gtk::gdk;
 use gtk::glib;
@@ -27,11 +27,11 @@ use crate::connection::{Channels, Connection, Event, Filters, Modes, Post, State
 use crate::emotes::fetch::Fetched;
 use crate::emotes::{ChannelEmotes, Emote, EmoteSet};
 use crate::line::Line;
+use crate::signal::connect;
 use crate::ui::animated::AnimationClock;
 use crate::ui::content::{Bodies, Parts, build};
 use crate::ui::images::{ImageOptions, ImageStore};
 use crate::ui::model::LineModel;
-use crate::signal::connect;
 
 /// Decoded emote images are dropped past this, least recently shown first.
 const DECODED_BUDGET: usize = 96 << 20;
@@ -163,7 +163,6 @@ impl Default for CoreImp {
 impl ObjectSubclass for CoreImp {
     const NAME: &'static str = "AdmiralAppCore";
     type Type = AppCore;
-
 }
 
 impl ObjectImpl for CoreImp {
@@ -174,12 +173,16 @@ impl ObjectImpl for CoreImp {
                 // What a row shows may have changed: bind again.
                 Signal::builder("rebind").build(),
                 // The state or the chat modes of a channel changed.
-                Signal::builder("channel-changed").param_types([String::static_type()]).build(),
+                Signal::builder("channel-changed")
+                    .param_types([String::static_type()])
+                    .build(),
                 Signal::builder("favorites-changed").build(),
                 // The settings dialog changed something.
                 Signal::builder("settings-changed").build(),
                 // A short message for the user, shown as a toast.
-                Signal::builder("toast").param_types([String::static_type()]).build(),
+                Signal::builder("toast")
+                    .param_types([String::static_type()])
+                    .build(),
             ]
         })
     }
@@ -197,7 +200,12 @@ fn later(context: &MainContext, delay: Duration, then: impl FnOnce() + 'static) 
 
 impl AppCore {
     /// The core over files already read. `settings` is as the dialog allows it.
-    pub fn new(config: ConfigDir, settings: Settings, favorites: Favorites, problems: Vec<String>) -> Self {
+    pub fn new(
+        config: ConfigDir,
+        settings: Settings,
+        favorites: Favorites,
+        problems: Vec<String>,
+    ) -> Self {
         let core: AppCore = glib::Object::new();
         let imp = core.imp();
         *imp.config.borrow_mut() = config;
@@ -210,9 +218,21 @@ impl AppCore {
             imp.clock.clone(),
             DECODED_BUDGET,
             ENCODED_BUDGET,
-            Box::new(clone!(#[weak] core, move |url: String| core.load(url))),
-            Box::new(clone!(#[weak] core, move |url: String, bytes: Arc<[u8]>| core.decode(url, bytes))),
-            Box::new(clone!(#[weak] core, move || core.changed())),
+            Box::new(clone!(
+                #[weak]
+                core,
+                move |url: String| core.load(url)
+            )),
+            Box::new(clone!(
+                #[weak]
+                core,
+                move |url: String, bytes: Arc<[u8]>| core.decode(url, bytes)
+            )),
+            Box::new(clone!(
+                #[weak]
+                core,
+                move || core.changed()
+            )),
         );
         let _ = imp.images.set(images);
         core
@@ -235,25 +255,42 @@ impl AppCore {
     }
 
     /// The state of a channel's connection changed, or what Twitch asks of its chatters there.
-    pub fn connect_channel_changed<F: Fn(&Self, &str) + 'static>(&self, handle: F) -> glib::SignalHandlerId {
-        connect(self, "channel-changed", move |core: &Self, login: String| {
-            handle(core, &login)
-        })
+    pub fn connect_channel_changed<F: Fn(&Self, &str) + 'static>(
+        &self,
+        handle: F,
+    ) -> glib::SignalHandlerId {
+        connect(
+            self,
+            "channel-changed",
+            move |core: &Self, login: String| handle(core, &login),
+        )
     }
 
     /// A channel was starred, or a star was taken away.
-    pub fn connect_favorites_changed<F: Fn(&Self) + 'static>(&self, handle: F) -> glib::SignalHandlerId {
-        connect(self, "favorites-changed", move |core: &Self, ()| handle(core))
+    pub fn connect_favorites_changed<F: Fn(&Self) + 'static>(
+        &self,
+        handle: F,
+    ) -> glib::SignalHandlerId {
+        connect(self, "favorites-changed", move |core: &Self, ()| {
+            handle(core)
+        })
     }
 
     /// The text size, the emote size or what the rows show changed.
-    pub fn connect_settings_changed<F: Fn(&Self) + 'static>(&self, handle: F) -> glib::SignalHandlerId {
-        connect(self, "settings-changed", move |core: &Self, ()| handle(core))
+    pub fn connect_settings_changed<F: Fn(&Self) + 'static>(
+        &self,
+        handle: F,
+    ) -> glib::SignalHandlerId {
+        connect(self, "settings-changed", move |core: &Self, ()| {
+            handle(core)
+        })
     }
 
     /// A short message for the user.
     pub fn connect_toast<F: Fn(&Self, &str) + 'static>(&self, handle: F) -> glib::SignalHandlerId {
-        connect(self, "toast", move |core: &Self, text: String| handle(core, &text))
+        connect(self, "toast", move |core: &Self, text: String| {
+            handle(core, &text)
+        })
     }
 
     // ---- Connection -----------------------------------------------------------------------
@@ -264,7 +301,11 @@ impl AppCore {
         let imp = self.imp();
         let post = Post::new(&imp.context);
         let core = self.clone();
-        Post::set_sink(clone!(#[weak] core, move |batch: Vec<ToMain>| core.ingest(batch)));
+        Post::set_sink(clone!(
+            #[weak]
+            core,
+            move |batch: Vec<ToMain>| core.ingest(batch)
+        ));
         let connection = match replay {
             Some(path) => Connection::replay(post, offline, path)?,
             None => Connection::live(post, offline)?,
@@ -366,7 +407,12 @@ impl AppCore {
 
     /// What the server asks of chatters in a channel; empty when chat is free.
     pub fn modes(&self, login: &str) -> Modes {
-        self.imp().modes.borrow().get(login).copied().unwrap_or_default()
+        self.imp()
+            .modes
+            .borrow()
+            .get(login)
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The messages of a channel, created on first use.
@@ -377,7 +423,9 @@ impl AppCore {
         }
         let cap = imp.settings.borrow().message_cap;
         let model = Rc::new(LineModel::new(cap));
-        imp.models.borrow_mut().insert(login.to_owned(), Rc::clone(&model));
+        imp.models
+            .borrow_mut()
+            .insert(login.to_owned(), Rc::clone(&model));
         model
     }
 
@@ -426,7 +474,9 @@ impl AppCore {
                         ToMain::Link(link) => events.push(Event::Link(link, Instant::now())),
                         ToMain::Fetched { url, bytes } => self.images().fetched(&url, bytes),
                         ToMain::Decoded { url, decoded } => self.images().decoded(&url, decoded),
-                        ToMain::Emotes { channel, fetched } => self.lists_arrived(channel, &fetched),
+                        ToMain::Emotes { channel, fetched } => {
+                            self.lists_arrived(channel, &fetched)
+                        }
                     }
                 }
             }
@@ -448,8 +498,14 @@ impl AppCore {
     fn apply(&self, update: Update) {
         let imp = self.imp();
         match update {
-            Update::State { login, generation, state } => {
-                imp.states.borrow_mut().insert(login.clone(), (generation, state));
+            Update::State {
+                login,
+                generation,
+                state,
+            } => {
+                imp.states
+                    .borrow_mut()
+                    .insert(login.clone(), (generation, state));
                 self.emit_by_name::<()>("channel-changed", &[&login]);
             }
             Update::Id { login, id } => {
@@ -595,7 +651,11 @@ impl AppCore {
 
     /// The third-party emotes that can appear in a channel, when their lists are in.
     pub fn emote_map(&self, channel: &str) -> Option<Rc<ChannelEmotes>> {
-        self.imp().sets.borrow().get(channel).and_then(|set| set.map.clone())
+        self.imp()
+            .sets
+            .borrow()
+            .get(channel)
+            .and_then(|set| set.map.clone())
     }
 
     pub fn image_options(&self) -> ImageOptions {
@@ -657,7 +717,11 @@ impl AppCore {
 
     /// The system's text size as a factor of the default; emotes follow it.
     pub fn set_text_scale(&self, scale: f64) {
-        let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
         if (self.imp().text_scale.replace(scale) - scale).abs() > f64::EPSILON {
             self.changed();
         }
@@ -789,7 +853,13 @@ impl AppCore {
 
     /// The known channels that start with `prefix`, starred ones first.
     pub fn completions(&self, prefix: &str) -> Vec<String> {
-        self.imp().favorites.borrow().completions(prefix).into_iter().map(str::to_owned).collect()
+        self.imp()
+            .favorites
+            .borrow()
+            .completions(prefix)
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
     }
 
     fn store_favorites(&self, favorites: Favorites) {
@@ -841,7 +911,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::connection::{LOGIN, NOT_A_CHANNEL_NAME, Link, parse};
+    use crate::connection::{LOGIN, Link, NOT_A_CHANNEL_NAME, parse};
     use crate::emotes::{Emote, Provider, Source};
 
     /// Runs `test` on a main context of its own: the tests run on several
@@ -862,7 +932,8 @@ mod tests {
             Favorites::default(),
             Vec::new(),
         );
-        core.attach(Some(PathBuf::from("/dev/null/admiral-replay")), true).expect("the runtime starts");
+        core.attach(Some(PathBuf::from("/dev/null/admiral-replay")), true)
+            .expect("the runtime starts");
         core
     }
 
@@ -870,7 +941,9 @@ mod tests {
     fn hears(core: &AppCore, lines: &[&str]) {
         let batch = lines
             .iter()
-            .map(|line| ToMain::Message(parse(line).unwrap_or_else(|| panic!("{line} is not a message"))))
+            .map(|line| {
+                ToMain::Message(parse(line).unwrap_or_else(|| panic!("{line} is not a message")))
+            })
             .collect();
         core.ingest(batch);
     }
@@ -879,7 +952,12 @@ mod tests {
     fn connected(core: &AppCore, login: &str) {
         core.join(login);
         core.ingest(vec![ToMain::Link(Link::Up)]);
-        hears(core, &[&format!(":{LOGIN}!{LOGIN}@{LOGIN}.tmi.twitch.tv JOIN #{login}")]);
+        hears(
+            core,
+            &[&format!(
+                ":{LOGIN}!{LOGIN}@{LOGIN}.tmi.twitch.tv JOIN #{login}"
+            )],
+        );
         assert_eq!(core.state(login), State::Connected);
     }
 
@@ -941,7 +1019,11 @@ mod tests {
         alone(|| {
             let core = core(Settings::default());
             let rebinds = Rc::new(Cell::new(0));
-            core.connect_rebind(clone!(#[strong] rebinds, move |_| rebinds.set(rebinds.get() + 1)));
+            core.connect_rebind(clone!(
+                #[strong]
+                rebinds,
+                move |_| rebinds.set(rebinds.get() + 1)
+            ));
             core.update_settings(|settings| settings.animations = false);
             assert_eq!((rebinds.get(), core.settings().animations), (0, false));
             core.update_settings(|settings| settings.font_scale = 1.2);
@@ -966,7 +1048,10 @@ mod tests {
             assert_eq!(core.state("forsen"), State::Connecting);
             // A name that is not a login fails at once, and nothing is kept for it.
             core.join("not a name");
-            assert_eq!(core.state("not a name"), State::Failed(NOT_A_CHANNEL_NAME.to_owned()));
+            assert_eq!(
+                core.state("not a name"),
+                State::Failed(NOT_A_CHANNEL_NAME.to_owned())
+            );
             assert!(!core.imp().models.borrow().contains_key("not a name"));
             core.close("forsen");
             assert_eq!(core.state("forsen"), State::Disconnected);
@@ -993,7 +1078,10 @@ mod tests {
             connected(&core, "forsen");
             hears(
                 &core,
-                &[&privmsg("forsen", "a", "ann", "first"), &privmsg("forsen", "b", "bob", "second")],
+                &[
+                    &privmsg("forsen", "a", "ann", "first"),
+                    &privmsg("forsen", "b", "bob", "second"),
+                ],
             );
             assert_eq!(ids(&core, "forsen"), ["a", "b"]);
             // What is said in a channel that was not joined is not kept.
@@ -1005,7 +1093,12 @@ mod tests {
             assert_eq!(ids(&core, "forsen"), ["a", "b"]);
             assert_eq!(core.model("forsen").len(), 3);
             core.update_settings(|settings| settings.show_timeouts = false);
-            hears(&core, &["@room-id=51883159;target-user-id=9;tmi-sent-ts=1700000000000 :tmi.twitch.tv CLEARCHAT #forsen :ann"]);
+            hears(
+                &core,
+                &[
+                    "@room-id=51883159;target-user-id=9;tmi-sent-ts=1700000000000 :tmi.twitch.tv CLEARCHAT #forsen :ann",
+                ],
+            );
             assert_eq!(core.model("forsen").len(), 3);
             core.shutdown();
         });
@@ -1018,14 +1111,33 @@ mod tests {
             connected(&core, "forsen");
             hears(
                 &core,
-                &[&privmsg("forsen", "a", "ann", "first"), &privmsg("forsen", "b", "bob", "second")],
+                &[
+                    &privmsg("forsen", "a", "ann", "first"),
+                    &privmsg("forsen", "b", "bob", "second"),
+                ],
             );
             let model = core.model("forsen");
-            hears(&core, &["@login=ann;target-msg-id=a;tmi-sent-ts=1700000000000 :tmi.twitch.tv CLEARMSG #forsen :the message, as it was"]);
-            assert_eq!((model.len(), model.line(0).unwrap().is_deleted()), (2, true));
+            hears(
+                &core,
+                &[
+                    "@login=ann;target-msg-id=a;tmi-sent-ts=1700000000000 :tmi.twitch.tv CLEARMSG #forsen :the message, as it was",
+                ],
+            );
+            assert_eq!(
+                (model.len(), model.line(0).unwrap().is_deleted()),
+                (2, true)
+            );
             core.update_settings(|settings| settings.show_deleted = false);
-            hears(&core, &["@login=bob;target-msg-id=b;tmi-sent-ts=1700000000000 :tmi.twitch.tv CLEARMSG #forsen :the message, as it was"]);
-            assert_eq!((model.len(), model.line(0).unwrap().is_deleted()), (1, true));
+            hears(
+                &core,
+                &[
+                    "@login=bob;target-msg-id=b;tmi-sent-ts=1700000000000 :tmi.twitch.tv CLEARMSG #forsen :the message, as it was",
+                ],
+            );
+            assert_eq!(
+                (model.len(), model.line(0).unwrap().is_deleted()),
+                (1, true)
+            );
             core.shutdown();
         });
     }
@@ -1038,12 +1150,17 @@ mod tests {
             assert!(core.emote_map("forsen").is_none());
             // `ROOMSTATE` tells the channel's numeric id, and the lists are asked
             // for by it: they come back under it, not under the name.
-            hears(&core, &["@room-id=51883159;emote-only=0 :tmi.twitch.tv ROOMSTATE #forsen"]);
+            hears(
+                &core,
+                &["@room-id=51883159;emote-only=0 :tmi.twitch.tv ROOMSTATE #forsen"],
+            );
             let set = Arc::new(EmoteSet::new(vec![Emote {
                 name: "KEKW".to_owned(),
                 provider: Provider::Bttv,
                 zero_width: false,
-                source: Source::Bttv { id: "kekw".to_owned() },
+                source: Source::Bttv {
+                    id: "kekw".to_owned(),
+                },
                 size: Some((64, 64)),
             }]));
             core.ingest(vec![ToMain::Emotes {
@@ -1054,7 +1171,10 @@ mod tests {
                 }),
             }]);
             let map = core.emote_map("forsen").expect("the lists are in");
-            assert_eq!(map.get("KEKW").map(|emote| emote.provider), Some(Provider::Bttv));
+            assert_eq!(
+                map.get("KEKW").map(|emote| emote.provider),
+                Some(Provider::Bttv)
+            );
             // Another channel has none of it.
             connected(&core, "xqc");
             assert!(core.emote_map("xqc").is_none());
@@ -1067,8 +1187,15 @@ mod tests {
         alone(|| {
             let core = core(Settings::default());
             let toasts = Rc::new(RefCell::new(Vec::new()));
-            core.connect_toast(clone!(#[strong] toasts, move |_, text| toasts.borrow_mut().push(text.to_owned())));
-            hears(&core, &[":tmi.twitch.tv NOTICE * :Login authentication failed"]);
+            core.connect_toast(clone!(
+                #[strong]
+                toasts,
+                move |_, text| toasts.borrow_mut().push(text.to_owned())
+            ));
+            hears(
+                &core,
+                &[":tmi.twitch.tv NOTICE * :Login authentication failed"],
+            );
             assert_eq!(*toasts.borrow(), ["Login authentication failed"]);
             core.shutdown();
         });

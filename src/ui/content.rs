@@ -8,10 +8,10 @@ use std::rc::Rc;
 
 use gtk::pango;
 
-use super::body::{shape_attribute, Content, InlineImage, OBJECT};
+use super::body::{Content, InlineImage, OBJECT, shape_attribute};
 use super::images::{ImageOptions, ImageStore};
-use crate::emotes::text::{resolve, Segment};
 use crate::emotes::ChannelEmotes;
+use crate::emotes::text::{Segment, resolve};
 use crate::line::{Chat, Color, Data, Kind};
 
 /// Everything a row shows of one `Line`.
@@ -57,11 +57,16 @@ pub fn build(data: &Data, parts: &Parts) -> Bodies {
     let chat = match &data.kind {
         Kind::Chat(chat) => Some(chat),
         Kind::Announcement { chat, .. } => Some(chat),
-        Kind::Note { user: Some(chat), .. } => Some(chat),
+        Kind::Note {
+            user: Some(chat), ..
+        } => Some(chat),
         Kind::Note { user: None, .. } => None,
     };
     Bodies {
-        text: chat.map_or_else(|| Rc::new(Content::empty()), |chat| Rc::new(message(chat, parts))),
+        text: chat.map_or_else(
+            || Rc::new(Content::empty()),
+            |chat| Rc::new(message(chat, parts)),
+        ),
     }
 }
 
@@ -139,13 +144,25 @@ fn message(chat: &Chat, parts: &Parts) -> Content {
 
     if chat.action {
         let color = foreground(name_color(&chat.name, &chat.login, chat.color, parts.dark));
-        add(&attributes, 0..text.len(), pango::AttrInt::new_style(pango::Style::Italic));
+        add(
+            &attributes,
+            0..text.len(),
+            pango::AttrInt::new_style(pango::Style::Italic),
+        );
         add(&attributes, 0..text.len(), color);
-        add(&attributes, 0..chat.name.len(), pango::AttrInt::new_weight(pango::Weight::Bold));
+        add(
+            &attributes,
+            0..chat.name.len(),
+            pango::AttrInt::new_weight(pango::Weight::Bold),
+        );
     }
     let cheer_color = if parts.dark { CHEER.0 } else { CHEER.1 };
     for (range, _) in &cheers {
-        add(&attributes, range.clone(), pango::AttrInt::new_weight(pango::Weight::Bold));
+        add(
+            &attributes,
+            range.clone(),
+            pango::AttrInt::new_weight(pango::Weight::Bold),
+        );
         add(&attributes, range.clone(), foreground(cheer_color));
     }
 
@@ -184,8 +201,12 @@ fn link(word: &str) -> Option<Range<usize>> {
     let lead = ['(', '[', '{', '"', '\'', '<'];
     let start = word.len() - word.trim_start_matches(lead).len();
     let rest = &word[start..];
-    let secure = rest.get(..8).is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"));
-    let plain = rest.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"));
+    let secure = rest
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"));
+    let plain = rest
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"));
     if !(secure || plain) {
         return None;
     }
@@ -214,7 +235,10 @@ fn link(word: &str) -> Option<Range<usize>> {
 /// The bits of a cheer word (`Cheer100`, `Kappa500`) in it.
 fn cheer(word: &str) -> Option<u64> {
     let letters = word.chars().take_while(char::is_ascii_alphabetic).count();
-    let digits = word[letters..].chars().take_while(char::is_ascii_digit).count();
+    let digits = word[letters..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .count();
     if letters < 2 || digits == 0 || letters + digits != word.len() {
         return None;
     }
@@ -236,7 +260,11 @@ pub fn name_color(name: &str, login: &str, color: Option<Color>, dark: bool) -> 
 /// A colour for a dark theme: what is too dark to read is lightened, as the old
 /// viewer did, and mixed a little towards its own average so it keeps its hue.
 pub fn brighten(color: Color) -> Color {
-    let (r, g, b) = (f32::from(color.0) / 255.0, f32::from(color.1) / 255.0, f32::from(color.2) / 255.0);
+    let (r, g, b) = (
+        f32::from(color.0) / 255.0,
+        f32::from(color.1) / 255.0,
+        f32::from(color.2) / 255.0,
+    );
     let luminance = 0.299 * r + 0.587 * g + 0.114 * b;
     if luminance >= 0.3 {
         return color;
@@ -343,7 +371,12 @@ mod tests {
         Parts {
             emotes: None,
             images: store(loads, 64 << 20),
-            options: ImageOptions { scale: 1, dark: true, animated: false, emote_size: 28 },
+            options: ImageOptions {
+                scale: 1,
+                dark: true,
+                animated: false,
+                emote_size: 28,
+            },
             dark: true,
         }
     }
@@ -375,7 +408,7 @@ mod tests {
 
     /// The file of `id` arrives and decodes to one frame of four bytes.
     fn arrive(store: &ImageStore, id: &str) {
-        use crate::emotes::decode::{Decoded, DecodedFrame, Format, FOREVER};
+        use crate::emotes::decode::{Decoded, DecodedFrame, FOREVER, Format};
         let url = format!("https://cdn.betterttv.net/emote/{id}/1x");
         store.fetched(&url, Some(Arc::from([0u8; 4])));
         store.decoded(
@@ -384,7 +417,10 @@ mod tests {
                 format: Format::Png,
                 width: 1,
                 height: 1,
-                frames: vec![DecodedFrame { delay: FOREVER, rgba: vec![0; 4] }],
+                frames: vec![DecodedFrame {
+                    delay: FOREVER,
+                    rgba: vec![0; 4],
+                }],
             })),
         );
     }
@@ -392,7 +428,10 @@ mod tests {
     #[test]
     fn links_take_the_url_and_leave_the_punctuation() {
         let cases: [(&str, &str); 8] = [
-            ("https://example.com/a?b=1&c=2).", "https://example.com/a?b=1&c=2"),
+            (
+                "https://example.com/a?b=1&c=2).",
+                "https://example.com/a?b=1&c=2",
+            ),
             ("(http://x.y)", "http://x.y"),
             ("[https://x.y/a_(b)]", "https://x.y/a_(b)"),
             ("\"HTTPS://X.Y\",", "HTTPS://X.Y"),
@@ -443,7 +482,10 @@ mod tests {
         sent.bits = Some(100);
         let sent = message(&sent, &parts(Rc::default()));
         let found = spans(&sent.attributes);
-        assert_eq!(found, [("Foreground".to_owned(), 0, 8), ("Weight".to_owned(), 0, 8)]);
+        assert_eq!(
+            found,
+            [("Foreground".to_owned(), 0, 8), ("Weight".to_owned(), 0, 8)]
+        );
     }
 
     /// Every attribute with the range it covers, as `(type, start, end)`, sorted.
@@ -454,7 +496,11 @@ mod tests {
         let mut it = attributes.iterator();
         loop {
             found.extend(it.attrs().iter().map(|attribute| {
-                (format!("{:?}", attribute.type_()), attribute.start_index(), attribute.end_index())
+                (
+                    format!("{:?}", attribute.type_()),
+                    attribute.start_index(),
+                    attribute.end_index(),
+                )
             }));
             if !it.next_style_change() {
                 break;
@@ -470,8 +516,14 @@ mod tests {
         // 'f' + 'n' = 212; 212 % 15 = 2: the third colour.
         assert_eq!(name_color("forsen", "", None, true), PALETTE[2]);
         // The same name gets the same colour twice, and a colour Twitch sent wins.
-        assert_eq!(name_color("forsen", "x", None, false), name_color("forsen", "y", None, false));
-        assert_eq!(name_color("forsen", "", Some(Color(1, 2, 3)), false), Color(1, 2, 3));
+        assert_eq!(
+            name_color("forsen", "x", None, false),
+            name_color("forsen", "y", None, false)
+        );
+        assert_eq!(
+            name_color("forsen", "", Some(Color(1, 2, 3)), false),
+            Color(1, 2, 3)
+        );
     }
 
     #[test]
@@ -492,24 +544,40 @@ mod tests {
         let set = EmoteSet::new(vec![bttv("KEKW", "kekw")]);
         let store = parts(Rc::clone(&loads));
         let sets = ChannelEmotes::new("1", "x", vec![], &[Arc::new(set)]);
-        let parts = Parts { emotes: Some(&sets), ..store };
+        let parts = Parts {
+            emotes: Some(&sets),
+            ..store
+        };
         let content = message(&chat("lol KEKW, no"), &parts);
         assert_eq!(content.text, "lol \u{FFFC}, no");
         assert_eq!(content.images.len(), 1);
         assert_eq!(content.images[0].byte, 4);
         assert_eq!(content.images[0].width, 28);
-        assert_eq!(loads.borrow().as_slice(), ["https://cdn.betterttv.net/emote/kekw/1x"]);
+        assert_eq!(
+            loads.borrow().as_slice(),
+            ["https://cdn.betterttv.net/emote/kekw/1x"]
+        );
     }
 
     #[test]
     fn a_message_that_is_not_on_show_keeps_no_frames() {
         // Room for one emote.
         let store = store(Rc::default(), 4);
-        let sets = ChannelEmotes::new("1", "x", vec![], &[Arc::new(EmoteSet::new(vec![bttv("KEKW", "kekw")]))]);
+        let sets = ChannelEmotes::new(
+            "1",
+            "x",
+            vec![],
+            &[Arc::new(EmoteSet::new(vec![bttv("KEKW", "kekw")]))],
+        );
         let parts = Parts {
             emotes: Some(&sets),
             images: store,
-            options: ImageOptions { scale: 1, dark: true, animated: false, emote_size: 28 },
+            options: ImageOptions {
+                scale: 1,
+                dark: true,
+                animated: false,
+                emote_size: 28,
+            },
             dark: true,
         };
         // Building the message asks for its emote, and the frames arrive.
@@ -519,7 +587,9 @@ mod tests {
 
         // The frames of an emote that is on show arrive. The message is built and
         // kept, but nothing shows it: its frames are the ones to go.
-        let shown = store.place(&[bttv("AYAYA", "ayaya")], parts.options).unwrap();
+        let shown = store
+            .place(&[bttv("AYAYA", "ayaya")], parts.options)
+            .unwrap();
         arrive(store, "ayaya");
         assert_eq!(store.bytes_in_use(), 4);
         drop(content);

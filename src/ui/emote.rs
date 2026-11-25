@@ -34,9 +34,15 @@ impl EmotePopover {
         }
         let popover = gtk::Popover::new();
         popover.set_child(Some(&list));
-        popover.connect_closed(clone!(#[weak] popover, #[upgrade_or] return, move |_| {
-            popover.unparent();
-        }));
+        popover.connect_closed(clone!(
+            #[weak]
+            popover,
+            #[upgrade_or]
+            return,
+            move |_| {
+                popover.unparent();
+            }
+        ));
         popover
     }
 }

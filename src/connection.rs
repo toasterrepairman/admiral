@@ -21,7 +21,9 @@ use futures_util::{Stream, stream::FusedStream};
 use glib::MainContext;
 use tokio::sync::mpsc;
 use twitch_irc::login::StaticLoginCredentials;
-use twitch_irc::message::{ClearChatAction, FollowersOnlyMode, IRCMessage, JoinMessage, ServerMessage, UserNoticeEvent};
+use twitch_irc::message::{
+    ClearChatAction, FollowersOnlyMode, IRCMessage, JoinMessage, ServerMessage, UserNoticeEvent,
+};
 use twitch_irc::transport::Transport;
 use twitch_irc::validate::validate_login;
 use twitch_irc::{ClientConfig, SecureWSTransport, TwitchIRCClient};
@@ -45,11 +47,20 @@ pub enum ToMain {
     /// The client is making a connection.
     Link(Link),
     /// The bytes of an image; `None` when the request failed.
-    Fetched { url: String, bytes: Option<Arc<[u8]>> },
+    Fetched {
+        url: String,
+        bytes: Option<Arc<[u8]>>,
+    },
     /// A fetched image, decoded; `None` when the decoder refuses it.
-    Decoded { url: String, decoded: Option<Arc<Decoded>> },
+    Decoded {
+        url: String,
+        decoded: Option<Arc<Decoded>>,
+    },
     /// Emote lists; `channel` is the numeric id of a channel, or `None` for the globals.
-    Emotes { channel: Option<String>, fetched: Arc<Fetched> },
+    Emotes {
+        channel: Option<String>,
+        fetched: Arc<Fetched>,
+    },
 }
 
 /// Where the client's connection stands.
@@ -147,7 +158,11 @@ impl Post {
 static NOTIFIER: Mutex<Option<Post>> = Mutex::new(None);
 
 fn notify(message: ToMain) {
-    if let Some(post) = NOTIFIER.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+    if let Some(post) = NOTIFIER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+    {
         post.send(message);
     }
 }
@@ -249,10 +264,13 @@ impl Connection {
         // calls it, so it runs here, entered for the moment.
         let (incoming, client) = {
             let _guard = connection.handle.enter();
-            *NOTIFIER.lock().unwrap_or_else(PoisonError::into_inner) = Some(connection.post.clone());
+            *NOTIFIER.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(connection.post.clone());
             TwitchIRCClient::<NotifyingTransport, StaticLoginCredentials>::new(config)
         };
-        connection.handle.spawn(pump(incoming, connection.post.clone()));
+        connection
+            .handle
+            .spawn(pump(incoming, connection.post.clone()));
         connection.client = Some(client);
         Ok(connection)
     }
@@ -280,7 +298,11 @@ impl Connection {
         let (gate, over) = tokio::sync::oneshot::channel::<()>();
         std::thread::Builder::new()
             .name("admiral-io".to_owned())
-            .spawn(move || runtime.block_on(async { let _ = over.await; }))?;
+            .spawn(move || {
+                runtime.block_on(async {
+                    let _ = over.await;
+                })
+            })?;
         Ok(Connection {
             handle,
             post,
@@ -334,11 +356,12 @@ impl Connection {
     pub fn decode(&self, url: String, bytes: Arc<[u8]>) {
         let post = self.post();
         self.handle.spawn(async move {
-            let decoded = tokio::task::spawn_blocking(move || crate::emotes::decode::decode(&bytes))
-                .await
-                .ok()
-                .and_then(|decoded| decoded.ok())
-                .map(Arc::new);
+            let decoded =
+                tokio::task::spawn_blocking(move || crate::emotes::decode::decode(&bytes))
+                    .await
+                    .ok()
+                    .and_then(|decoded| decoded.ok())
+                    .map(Arc::new);
             post.send(ToMain::Decoded { url, decoded });
         });
     }
@@ -403,7 +426,9 @@ enum Replay {
 
 /// One IRC message parses into a `ServerMessage`, or is not one Twitch defined.
 pub fn parse(line: &str) -> Option<ServerMessage> {
-    let irc = IRCMessage::parse(line).inspect_err(|error| tracing::debug!(%line, %error, "not IRC")).ok()?;
+    let irc = IRCMessage::parse(line)
+        .inspect_err(|error| tracing::debug!(%line, %error, "not IRC"))
+        .ok()?;
     ServerMessage::try_from(irc)
         .inspect_err(|error| tracing::debug!(%line, ?error, "not a message Twitch defined"))
         .ok()
@@ -422,11 +447,7 @@ fn channel_of(line: &str) -> Option<String> {
 /// raw IRC as Twitch sends it; a line that starts with `#` is a comment. Only the
 /// lines of channels that are joined are played, in file order, one every
 /// `ADMIRAL_REPLAY_DELAY_MS` (150 by default), and the file starts over at its end.
-async fn replay(
-    path: PathBuf,
-    mut commands: mpsc::UnboundedReceiver<Replay>,
-    post: Post,
-) {
+async fn replay(path: PathBuf, mut commands: mpsc::UnboundedReceiver<Replay>, post: Post) {
     let lines = match std::fs::read_to_string(&path) {
         Ok(text) => text
             .lines()
@@ -477,12 +498,7 @@ async fn replay(
 }
 
 /// One command of the main loop. Says whether the replay goes on.
-fn apply(
-    command: Option<Replay>,
-    joined: &mut Vec<String>,
-    up: &mut bool,
-    post: &Post,
-) -> bool {
+fn apply(command: Option<Replay>, joined: &mut Vec<String>, up: &mut bool, post: &Post) -> bool {
     match command {
         Some(Replay::Join(login)) => {
             if !*up {
@@ -504,7 +520,8 @@ fn apply(
 
 /// What the page of a channel says when its name is not one Twitch has logins
 /// made of: 1 to 25 lowercase letters, digits or underscores, as the client checks.
-pub const NOT_A_CHANNEL_NAME: &str = "Twitch channel names are 1 to 25 letters, digits or underscores.";
+pub const NOT_A_CHANNEL_NAME: &str =
+    "Twitch channel names are 1 to 25 letters, digits or underscores.";
 
 /// How the connection of one channel stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -796,7 +813,9 @@ impl Channels {
         }
         let mut updates = Vec::new();
         for (login, channel) in &mut self.channels {
-            if channel.state.pending() && now.saturating_duration_since(channel.since) >= JOIN_TIMEOUT {
+            if channel.state.pending()
+                && now.saturating_duration_since(channel.since) >= JOIN_TIMEOUT
+            {
                 channel.set(
                     login,
                     State::Failed(format!(
@@ -829,7 +848,11 @@ impl Channels {
         let mut updates = Vec::new();
         match message {
             Join(m) => {
-                let JoinMessage { channel_login, user_login, .. } = m;
+                let JoinMessage {
+                    channel_login,
+                    user_login,
+                    ..
+                } = m;
                 if user_login == self.me {
                     if let Some(channel) = self.channels.get_mut(&channel_login) {
                         if channel.state != State::Disconnected {
@@ -845,7 +868,13 @@ impl Channels {
                         channel.identify(&m.channel_login, &m.channel_id, &mut updates);
                         updates.push(Update::Modes {
                             login: m.channel_login,
-                            modes: modes(&m.emote_only, &m.followers_only, &m.r9k, &m.slow_mode, &m.subscribers_only),
+                            modes: modes(
+                                &m.emote_only,
+                                &m.followers_only,
+                                &m.r9k,
+                                &m.slow_mode,
+                                &m.subscribers_only,
+                            ),
                         });
                     }
                 }
@@ -864,9 +893,18 @@ impl Channels {
                                 &m.sender.name,
                                 &m.badges,
                                 &m.badge_info,
-                                m.reply_parent.as_ref().map(|parent| (parent.reply_parent_user.name.clone(), parent.message_text.clone())),
+                                m.reply_parent.as_ref().map(|parent| {
+                                    (
+                                        parent.reply_parent_user.name.clone(),
+                                        parent.message_text.clone(),
+                                    )
+                                }),
                                 m.bits,
-                                m.source.tags.0.get("first-msg").is_some_and(|value| value != "0"),
+                                m.source
+                                    .tags
+                                    .0
+                                    .get("first-msg")
+                                    .is_some_and(|value| value != "0"),
                                 m.is_action,
                                 m.name_color,
                                 m.message_text,
@@ -904,7 +942,11 @@ impl Channels {
                 Some(login) => {
                     if let Some(channel) = self.channels.get_mut(&login) {
                         if channel.state.pending() {
-                            channel.set(&login, State::Failed(m.message_text.clone()), &mut updates);
+                            channel.set(
+                                &login,
+                                State::Failed(m.message_text.clone()),
+                                &mut updates,
+                            );
                         }
                         if filters.notices && channel.state != State::Disconnected {
                             updates.push(Update::Lines {
@@ -914,7 +956,9 @@ impl Channels {
                         }
                     }
                 }
-                None => updates.push(Update::Error { text: m.message_text }),
+                None => updates.push(Update::Error {
+                    text: m.message_text,
+                }),
             },
             ClearMsg(m) => {
                 if let Some(channel) = self.channels.get_mut(&m.channel_login) {
@@ -932,15 +976,23 @@ impl Channels {
                         channel.identify(&m.channel_login, &m.channel_id, &mut updates);
                         if filters.timeouts {
                             let note = match &m.action {
-                                ClearChatAction::ChatCleared => {
-                                    Some((Note::Cleared, "Chat was cleared by a moderator".to_owned()))
-                                }
+                                ClearChatAction::ChatCleared => Some((
+                                    Note::Cleared,
+                                    "Chat was cleared by a moderator".to_owned(),
+                                )),
                                 ClearChatAction::UserBanned { user_login, .. } => {
                                     Some((Note::Ban, format!("{user_login} has been banned")))
                                 }
-                                ClearChatAction::UserTimedOut { user_login, timeout_length, .. } => Some((
+                                ClearChatAction::UserTimedOut {
+                                    user_login,
+                                    timeout_length,
+                                    ..
+                                } => Some((
                                     Note::Timeout,
-                                    format!("{user_login} has been timed out for {}", length(*timeout_length)),
+                                    format!(
+                                        "{user_login} has been timed out for {}",
+                                        length(*timeout_length)
+                                    ),
                                 )),
                             };
                             if let Some((note, text)) = note {
@@ -949,7 +1001,11 @@ impl Channels {
                                     login: m.channel_login,
                                     lines: vec![Line::new(Data {
                                         at,
-                                        kind: Kind::Note { note, text, user: None },
+                                        kind: Kind::Note {
+                                            note,
+                                            text,
+                                            user: None,
+                                        },
                                     })],
                                 });
                             }
@@ -1080,15 +1136,25 @@ fn chat(
 fn user_notice(m: &twitch_irc::message::UserNoticeMessage, filters: Filters) -> Vec<Data> {
     let at = local(m.server_timestamp);
     match &m.event {
-        UserNoticeEvent::Raid { .. } => {
-            filters
-                .raids
-                .then(|| Data { at, kind: Kind::Note { note: Note::Raid, text: m.system_message.clone(), user: None } })
-                .into_iter()
-                .collect()
-        }
+        UserNoticeEvent::Raid { .. } => filters
+            .raids
+            .then(|| Data {
+                at,
+                kind: Kind::Note {
+                    note: Note::Raid,
+                    text: m.system_message.clone(),
+                    user: None,
+                },
+            })
+            .into_iter()
+            .collect(),
         UserNoticeEvent::Announcement { color } => {
-            let color = match color.as_deref().unwrap_or_default().to_ascii_uppercase().as_str() {
+            let color = match color
+                .as_deref()
+                .unwrap_or_default()
+                .to_ascii_uppercase()
+                .as_str()
+            {
                 "BLUE" => Announcement::Blue,
                 "GREEN" => Announcement::Green,
                 "ORANGE" => Announcement::Orange,
@@ -1203,14 +1269,19 @@ mod tests {
         }
 
         fn state(&self, login: &str) -> State {
-            self.channels.state(login).cloned().unwrap_or(State::Disconnected)
+            self.channels
+                .state(login)
+                .cloned()
+                .unwrap_or(State::Disconnected)
         }
     }
 
     /// The line as a message; says why Twitch's parser would not take it.
     fn parsed(line: &str) -> ServerMessage {
-        let irc = IRCMessage::parse(line).unwrap_or_else(|error| panic!("{line} is not IRC: {error:?}"));
-        ServerMessage::try_from(irc).unwrap_or_else(|error| panic!("{line} is not a message: {error:?}"))
+        let irc =
+            IRCMessage::parse(line).unwrap_or_else(|error| panic!("{line} is not IRC: {error:?}"));
+        ServerMessage::try_from(irc)
+            .unwrap_or_else(|error| panic!("{line} is not a message: {error:?}"))
     }
 
     fn join_echo(login: &str) -> String {
@@ -1228,7 +1299,11 @@ mod tests {
         if unique.is_empty() {
             return rest.to_owned();
         }
-        let tags = unique.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join(";");
+        let tags = unique
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect::<Vec<_>>()
+            .join(";");
         format!("@{tags} {rest}")
     }
 
@@ -1247,7 +1322,10 @@ mod tests {
             ("user-id", "9"),
         ];
         tags.extend(extra.iter().copied());
-        irc(tags, &format!(":{login}!{login}@{login}.tmi.twitch.tv PRIVMSG #forsen :{text}"))
+        irc(
+            tags,
+            &format!(":{login}!{login}@{login}.tmi.twitch.tv PRIVMSG #forsen :{text}"),
+        )
     }
 
     /// A `USERNOTICE` with the tags every one carries; `extra` has those of the event.
@@ -1266,7 +1344,11 @@ mod tests {
             ("user-id", "7"),
         ];
         tags.extend(extra.iter().copied());
-        let text = if text.is_empty() { String::new() } else { format!(" :{text}") };
+        let text = if text.is_empty() {
+            String::new()
+        } else {
+            format!(" :{text}")
+        };
         irc(tags, &format!(":tmi.twitch.tv USERNOTICE #forsen{text}"))
     }
 
@@ -1299,13 +1381,21 @@ mod tests {
     }
 
     fn announcement(color: &str, text: &str) -> String {
-        user_notice("n-3", &[("msg-id", "announcement"), ("msg-param-color", color)], text)
+        user_notice(
+            "n-3",
+            &[("msg-id", "announcement"), ("msg-param-color", color)],
+            text,
+        )
     }
 
     /// A `CLEARMSG` of `#forsen`.
     fn clear_msg(id: &str) -> String {
         irc(
-            vec![("login", "someone"), ("target-msg-id", id), ("tmi-sent-ts", "1700000000000")],
+            vec![
+                ("login", "someone"),
+                ("target-msg-id", id),
+                ("tmi-sent-ts", "1700000000000"),
+            ],
             ":tmi.twitch.tv CLEARMSG #forsen :the message, as it was",
         )
     }
@@ -1317,7 +1407,11 @@ mod tests {
             tags.push(("target-user-id", "9"));
         }
         tags.extend(extra.iter().copied());
-        let target = if target.is_empty() { String::new() } else { format!(" :{target}") };
+        let target = if target.is_empty() {
+            String::new()
+        } else {
+            format!(" :{target}")
+        };
         irc(tags, &format!(":tmi.twitch.tv CLEARCHAT #forsen{target}"))
     }
 
@@ -1368,7 +1462,11 @@ mod tests {
         // Someone else joining is not the confirmation.
         session.raw(":someone!someone@someone.tmi.twitch.tv JOIN #forsen");
         assert_eq!(session.state("forsen"), State::Connecting);
-        assert!(session.later(JOIN_TIMEOUT - Duration::from_secs(1)).is_empty());
+        assert!(
+            session
+                .later(JOIN_TIMEOUT - Duration::from_secs(1))
+                .is_empty()
+        );
         assert_eq!(session.state("forsen"), State::Connecting);
         // Joining again changes nothing.
         assert!(session.join("forsen").is_empty());
@@ -1406,7 +1504,10 @@ mod tests {
         assert_eq!(session.channels.next_deadline(), None);
         assert!(session.later(Duration::from_secs(60)).is_empty());
         // Underscores and digits are fine.
-        assert_eq!(states(&session.join("x_qc_2")), [("x_qc_2".to_owned(), State::Connecting)]);
+        assert_eq!(
+            states(&session.join("x_qc_2")),
+            [("x_qc_2".to_owned(), State::Connecting)]
+        );
     }
 
     #[test]
@@ -1419,7 +1520,9 @@ mod tests {
         assert!(updates.is_empty());
         let updates = session.raw(&join_echo("forsen"));
         assert_eq!(states(&updates), [("forsen".to_owned(), State::Connected)]);
-        let updates = session.raw("@emote-only=0;room-id=51883159;slow=10;subs-only=0 :tmi.twitch.tv ROOMSTATE #xqc");
+        let updates = session.raw(
+            "@emote-only=0;room-id=51883159;slow=10;subs-only=0 :tmi.twitch.tv ROOMSTATE #xqc",
+        );
         assert_eq!(states(&updates), [("xqc".to_owned(), State::Connected)]);
         assert!(matches!(&updates[1], Update::Id { id, .. } if id == "51883159"));
         match &updates[2] {
@@ -1434,7 +1537,10 @@ mod tests {
         let mut session = Session::new();
         session.connected("forsen");
         let updates = session.channels.part("FORSEN");
-        assert_eq!(states(&updates), [("forsen".to_owned(), State::Disconnected)]);
+        assert_eq!(
+            states(&updates),
+            [("forsen".to_owned(), State::Disconnected)]
+        );
         assert!(session.raw(&join_echo("forsen")).is_empty());
         let updates = session.raw("@room-id=1 :tmi.twitch.tv ROOMSTATE #forsen");
         assert!(updates.is_empty(), "{updates:?}");
@@ -1443,7 +1549,11 @@ mod tests {
         assert_eq!(session.state("forsen"), State::Disconnected);
         // A channel without a tab is not a channel.
         session.channels.forget("FORSEN");
-        assert!(session.raw(&privmsg("abc", "someone", "hello?", &[])).is_empty());
+        assert!(
+            session
+                .raw(&privmsg("abc", "someone", "hello?", &[]))
+                .is_empty()
+        );
         assert_eq!(session.channels.id("forsen"), None);
     }
 
@@ -1452,7 +1562,9 @@ mod tests {
         let mut session = Session::new();
         session.connected("forsen");
         session.join("typo");
-        let updates = session.channels.handle(Event::Link(Link::Down, session.now));
+        let updates = session
+            .channels
+            .handle(Event::Link(Link::Down, session.now));
         let mut lost = states(&updates);
         lost.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(
@@ -1471,7 +1583,11 @@ mod tests {
         assert_eq!(session.state("forsen"), State::Connected);
         // A channel that is not confirmed again fails, but only after the wait.
         assert_eq!(session.state("typo"), State::Reconnecting);
-        assert!(session.later(JOIN_TIMEOUT - Duration::from_secs(1)).is_empty());
+        assert!(
+            session
+                .later(JOIN_TIMEOUT - Duration::from_secs(1))
+                .is_empty()
+        );
         session.later(Duration::from_secs(2));
         assert!(matches!(session.state("typo"), State::Failed(_)));
     }
@@ -1501,7 +1617,10 @@ mod tests {
         assert_eq!(chat.login, "forsen");
         assert_eq!(chat.id, "abc");
         assert_eq!(chat.text, "KEKW LUL hello");
-        assert_eq!(chat.emotes, vec![(0..4, "25".to_owned()), (5..8, "1902".to_owned())]);
+        assert_eq!(
+            chat.emotes,
+            vec![(0..4, "25".to_owned()), (5..8, "1902".to_owned())]
+        );
         assert_eq!(chat.color, Some(Color(255, 0, 0)));
         let labels: Vec<&str> = chat.chips.iter().map(|chip| chip.label.as_str()).collect();
         // The months of a badge come from `badge-info`, not from the badge's version.
@@ -1529,11 +1648,19 @@ mod tests {
         let chat = chat_of(&rows[0]);
         assert!(chat.first_message);
         assert_eq!(chat.bits, Some(100));
-        assert_eq!(chat.reply_to, Some(("Forsen".to_owned(), "hello there".to_owned())));
+        assert_eq!(
+            chat.reply_to,
+            Some(("Forsen".to_owned(), "hello there".to_owned()))
+        );
         assert_eq!(chat.color, None);
 
         // `/me`.
-        let updates = session.raw(&privmsg("ghi", "someone", "\u{1}ACTION waves\u{1}", &[("color", "#1E90FF")]));
+        let updates = session.raw(&privmsg(
+            "ghi",
+            "someone",
+            "\u{1}ACTION waves\u{1}",
+            &[("color", "#1E90FF")],
+        ));
         let rows = rows_of(&updates);
         let chat = chat_of(&rows[0]);
         assert!(chat.action);
@@ -1545,20 +1672,36 @@ mod tests {
         let mut session = Session::new();
         session.connected("forsen");
         let rows = rows_of(&session.raw(&sub("")));
-        assert!(matches!(&rows[0].kind, Kind::Note { note: Note::Sub, user: None, .. }));
+        assert!(matches!(
+            &rows[0].kind,
+            Kind::Note {
+                note: Note::Sub,
+                user: None,
+                ..
+            }
+        ));
         assert_eq!(text(&rows[0]), "fan subscribed with Prime.");
         assert_eq!(rows[0].styles(), ["note", "sub"]);
 
         // What the user sent with it is kept as a message of its own.
         let rows = rows_of(&session.raw(&sub("thanks")));
-        let Kind::Note { user: Some(chat), .. } = &rows[0].kind else {
+        let Kind::Note {
+            user: Some(chat), ..
+        } = &rows[0].kind
+        else {
             panic!("the user's text is missing: {:?}", rows[0]);
         };
         assert_eq!(chat.text, "thanks");
         assert!(chat.chips.is_empty());
 
         let rows = rows_of(&session.raw(&raid()));
-        assert!(matches!(&rows[0].kind, Kind::Note { note: Note::Raid, .. }));
+        assert!(matches!(
+            &rows[0].kind,
+            Kind::Note {
+                note: Note::Raid,
+                ..
+            }
+        ));
         assert_eq!(text(&rows[0]), "12 raiders from xqc have joined!");
 
         session.channels.set_filters(Filters {
@@ -1582,16 +1725,21 @@ mod tests {
         let mut session = Session::new();
         session.join("forsen");
         let updates = session.raw(":tmi.twitch.tv NOTICE * :Login authentication failed");
-        assert!(matches!(&updates[..], [Update::Error { text }] if text == "Login authentication failed"));
+        assert!(
+            matches!(&updates[..], [Update::Error { text }] if text == "Login authentication failed")
+        );
         assert_eq!(session.state("forsen"), State::Connecting);
         // A notice for a channel that is still being joined refuses it, and is shown.
         let updates = session.raw(":tmi.twitch.tv NOTICE #forsen :Invalid channel");
-        assert!(matches!(session.state("forsen"), State::Failed(reason) if reason == "Invalid channel"));
+        assert!(
+            matches!(session.state("forsen"), State::Failed(reason) if reason == "Invalid channel")
+        );
         assert_eq!(updates.len(), 2);
         assert_eq!(text(&rows_of(&updates)[0]), "Invalid channel");
         // A notice of a connected channel is only a row.
         session.connected("xqc");
-        let updates = session.raw("@msg-id=slow_on :tmi.twitch.tv NOTICE #xqc :This room is now in slow mode.");
+        let updates = session
+            .raw("@msg-id=slow_on :tmi.twitch.tv NOTICE #xqc :This room is now in slow mode.");
         assert_eq!(rows_of(&updates).len(), 1);
         assert_eq!(updates.len(), 1);
         assert_eq!(session.state("xqc"), State::Connected);
@@ -1610,12 +1758,18 @@ mod tests {
         let updates = session.raw(&clear_msg("abc"));
         assert!(matches!(&updates[..], [Update::Deleted { id, .. }] if id == "abc"));
         let rows = rows_of(&session.raw(&clear_chat("banneduser", &[])));
-        assert!(matches!(&rows[0].kind, Kind::Note { note: Note::Ban, text, .. } if text == "banneduser has been banned"));
+        assert!(
+            matches!(&rows[0].kind, Kind::Note { note: Note::Ban, text, .. } if text == "banneduser has been banned")
+        );
         assert_eq!(rows[0].styles(), ["note", "ban"]);
         let rows = rows_of(&session.raw(&clear_chat("someone", &[("ban-duration", "600")])));
-        assert!(matches!(&rows[0].kind, Kind::Note { note: Note::Timeout, text, .. } if text == "someone has been timed out for 10 minutes"));
+        assert!(
+            matches!(&rows[0].kind, Kind::Note { note: Note::Timeout, text, .. } if text == "someone has been timed out for 10 minutes")
+        );
         let rows = rows_of(&session.raw(&clear_chat("", &[])));
-        assert!(matches!(&rows[0].kind, Kind::Note { note: Note::Cleared, text, .. } if text == "Chat was cleared by a moderator"));
+        assert!(
+            matches!(&rows[0].kind, Kind::Note { note: Note::Cleared, text, .. } if text == "Chat was cleared by a moderator")
+        );
     }
 
     #[test]
@@ -1626,7 +1780,12 @@ mod tests {
             timeouts: false,
             ..Filters::default()
         });
-        let lines = |updates: &[Update]| updates.iter().filter(|update| matches!(update, Update::Lines { .. })).count();
+        let lines = |updates: &[Update]| {
+            updates
+                .iter()
+                .filter(|update| matches!(update, Update::Lines { .. }))
+                .count()
+        };
         assert_eq!(lines(&session.raw(&clear_chat("someone", &[]))), 0);
         assert_eq!(lines(&session.raw(&clear_chat("", &[]))), 0);
         // Deleting a single message is not a timeout: it still shows.
@@ -1666,7 +1825,11 @@ mod tests {
         session.join("xqcow");
         let mut played = 0;
         let mut without_a_row = Vec::new();
-        for line in REPLAY.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
+        for line in REPLAY
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        {
             let message = parsed(line);
             // The welcome and the reply to our capability request have no type of their own.
             if matches!(message, ServerMessage::Generic(_)) {
@@ -1678,7 +1841,11 @@ mod tests {
             if let ServerMessage::Privmsg(m) = &message {
                 let text: Vec<char> = m.message_text.chars().collect();
                 for emote in &m.emotes {
-                    assert_eq!(text[emote.char_range.clone()].iter().collect::<String>(), emote.code, "{line}");
+                    assert_eq!(
+                        text[emote.char_range.clone()].iter().collect::<String>(),
+                        emote.code,
+                        "{line}"
+                    );
                     assert!(!emote.code.contains(' '), "{line}");
                 }
             }

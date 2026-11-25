@@ -84,9 +84,10 @@ fn reported(test: impl FnOnce()) -> std::thread::Result<()> {
 
     let _again = Again(std::panic::take_hook());
     std::panic::set_hook(Box::new(|info| {
-        let at = info
-            .location()
-            .map_or_else(|| "somewhere".to_owned(), |at| format!("{}:{}:{}", at.file(), at.line(), at.column()));
+        let at = info.location().map_or_else(
+            || "somewhere".to_owned(),
+            |at| format!("{}:{}:{}", at.file(), at.line(), at.column()),
+        );
         let said = info.payload_as_str().unwrap_or("a panic that says nothing");
         let _ = writeln!(std::io::stderr(), "panicked at {at}:\n{said}");
     }));

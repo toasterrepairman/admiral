@@ -13,7 +13,6 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-
 /// Where an emote comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
@@ -62,7 +61,10 @@ impl Source {
                 scale.min(3)
             )),
             Source::SevenTv { host } => Some(format!("{host}/{scale}x.webp")),
-            Source::Bttv { id } => Some(format!("https://cdn.betterttv.net/emote/{id}/{}x", scale.min(3))),
+            Source::Bttv { id } => Some(format!(
+                "https://cdn.betterttv.net/emote/{id}/{}x",
+                scale.min(3)
+            )),
             Source::Ffz { urls } => urls[match scale {
                 1 => 0,
                 2 => 1,
@@ -114,7 +116,10 @@ pub struct EmoteSet {
 impl EmoteSet {
     pub fn new(emotes: Vec<Emote>) -> Self {
         EmoteSet {
-            emotes: emotes.into_iter().map(|emote| (emote.name.clone(), emote)).collect(),
+            emotes: emotes
+                .into_iter()
+                .map(|emote| (emote.name.clone(), emote))
+                .collect(),
         }
     }
 
@@ -260,7 +265,10 @@ pub fn parse_bttv_global(value: &Value) -> Vec<Emote> {
 fn bttv_emote(value: &Value) -> Option<Emote> {
     let id = value.get("id")?.as_str()?;
     let name = value.get("code")?.as_str()?;
-    let zero_width = value.get("modifier").and_then(Value::as_bool).unwrap_or(false)
+    let zero_width = value
+        .get("modifier")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
         || BTTV_OVERLAYS.contains(&name);
     Some(Emote {
         name: name.to_owned(),
@@ -310,14 +318,20 @@ fn ffz_emote(value: &Value) -> Option<Emote> {
             .map(absolute)
     };
     let urls = [url("1"), url("2"), url("4")];
-    let size = match (value.get("width").and_then(Value::as_u64), value.get("height").and_then(Value::as_u64)) {
+    let size = match (
+        value.get("width").and_then(Value::as_u64),
+        value.get("height").and_then(Value::as_u64),
+    ) {
         (Some(w), Some(h)) if w > 0 && h > 0 => Some((w as u32, h as u32)),
         _ => None,
     };
     Some(Emote {
         name: name.to_owned(),
         provider: Provider::Ffz,
-        zero_width: value.get("modifier").and_then(Value::as_bool).unwrap_or(false),
+        zero_width: value
+            .get("modifier")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         source: Source::Ffz { urls },
         size,
     })
@@ -342,7 +356,11 @@ mod tests {
     }
 
     fn zero_width(emotes: &[Emote]) -> Vec<&str> {
-        emotes.iter().filter(|e| e.zero_width).map(|e| e.name.as_str()).collect()
+        emotes
+            .iter()
+            .filter(|e| e.zero_width)
+            .map(|e| e.name.as_str())
+            .collect()
     }
 
     #[test]
@@ -352,7 +370,10 @@ mod tests {
         assert_eq!(zero_width(&emotes), ["RainTime", "PETPET", "SteerR"]);
         let petpet = emotes.iter().find(|e| e.name == "PETPET").unwrap();
         assert_eq!(petpet.size, Some((32, 32)));
-        assert_eq!(petpet.source.url(2, true, true).as_deref(), Some("https://cdn.7tv.app/emote/01FE3XY508000AA32JP519W2EW/2x.webp"));
+        assert_eq!(
+            petpet.source.url(2, true, true).as_deref(),
+            Some("https://cdn.7tv.app/emote/01FE3XY508000AA32JP519W2EW/2x.webp")
+        );
         let cinema = emotes.iter().find(|e| e.name == "Cinema").unwrap();
         assert_eq!(cinema.size, Some((85, 32)));
         assert!(emotes.iter().all(|e| e.provider == Provider::SevenTv));
@@ -374,10 +395,21 @@ mod tests {
         let emotes = parse_bttv_global(&parse(BTTV_GLOBAL));
         assert_eq!(emotes.len(), 65);
         // The first two are overlays only by the static list; the order is the list's.
-        assert_eq!(zero_width(&emotes), ["cvHazmat", "cvMask", "c!", "h!", "l!", "r!", "v!", "z!", "w!", "p!", "s!"]);
+        assert_eq!(
+            zero_width(&emotes),
+            [
+                "cvHazmat", "cvMask", "c!", "h!", "l!", "r!", "v!", "z!", "w!", "p!", "s!"
+            ]
+        );
         assert_eq!(
             emotes[0].source.url(1, false, true).as_deref(),
-            Some(String::from(format!("https://cdn.betterttv.net/emote/{}/1x", emotes[0].id())).as_str())
+            Some(
+                String::from(format!(
+                    "https://cdn.betterttv.net/emote/{}/1x",
+                    emotes[0].id()
+                ))
+                .as_str()
+            )
         );
         let channel = serde_json::json!({
             "channelEmotes": [{"id": "5e26b1c0c0796f6cb6006f0f", "code": "KEKW", "imageType": "png", "animated": false, "modifier": false}],
@@ -410,16 +442,28 @@ mod tests {
     fn ffz_room_and_global() {
         let room = parse_ffz_channel(&parse(FFZ_ROOM));
         assert_eq!(room.len(), 80);
-        assert!(room.iter().all(|e| matches!(&e.source, Source::Ffz { urls } if urls.iter().all(Option::is_some))));
+        assert!(room.iter().all(
+            |e| matches!(&e.source, Source::Ffz { urls } if urls.iter().all(Option::is_some))
+        ));
         let ghetti = room.iter().find(|e| e.name == "pajaGhetti").unwrap();
         assert_eq!(ghetti.size, Some((41, 20)));
-        assert_eq!(ghetti.source.url(2, false, true).as_deref(), Some("https://cdn.frankerfacez.com/emote/155074/2"));
-        assert_eq!(ghetti.source.url(3, false, true).as_deref(), Some("https://cdn.frankerfacez.com/emote/155074/4"));
+        assert_eq!(
+            ghetti.source.url(2, false, true).as_deref(),
+            Some("https://cdn.frankerfacez.com/emote/155074/2")
+        );
+        assert_eq!(
+            ghetti.source.url(3, false, true).as_deref(),
+            Some("https://cdn.frankerfacez.com/emote/155074/4")
+        );
         // Only the default sets count, and set 1532818 is not one of them.
         let global = parse_ffz_global(&parse(FFZ_GLOBAL));
         assert_eq!(global.len(), 15);
         assert_eq!(zero_width(&global), ["ffzW", "ffzX", "ffzY", "ffzCursed"]);
-        assert!(global.iter().all(|e| e.name != "ZrehplaR" || e.source.url(1, false, true).is_some()));
+        assert!(
+            global
+                .iter()
+                .all(|e| e.name != "ZrehplaR" || e.source.url(1, false, true).is_some())
+        );
     }
 
     #[test]
@@ -443,7 +487,10 @@ mod tests {
             "default_sets": [1]
         }));
         assert_eq!(global.len(), 1);
-        assert_eq!(global[0].source.url(1, false, true).as_deref(), Some("https://cdn.frankerfacez.com/emote/1/1"));
+        assert_eq!(
+            global[0].source.url(1, false, true).as_deref(),
+            Some("https://cdn.frankerfacez.com/emote/1/1")
+        );
         assert!(global[0].source.url(2, false, true).is_none());
     }
 
@@ -451,19 +498,40 @@ mod tests {
     fn twitch_urls() {
         let kappa = Emote::twitch("25", "hi Kappa", &(3..8)).source;
         assert_eq!(Emote::twitch("25", "hi Kappa", &(3..8)).name, "Kappa");
-        assert_eq!(kappa.url(3, true, true).as_deref(), Some("https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/3.0"));
-        assert_eq!(kappa.url(1, false, true).as_deref(), Some("https://static-cdn.jtvnw.net/emoticons/v2/25/default/light/1.0"));
+        assert_eq!(
+            kappa.url(3, true, true).as_deref(),
+            Some("https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/3.0")
+        );
+        assert_eq!(
+            kappa.url(1, false, true).as_deref(),
+            Some("https://static-cdn.jtvnw.net/emoticons/v2/25/default/light/1.0")
+        );
         // Still variant, and a scale above 3 asks for 3.
-        assert_eq!(kappa.url(4, false, false).as_deref(), Some("https://static-cdn.jtvnw.net/emoticons/v2/25/static/light/3.0"));
-        let dino = Emote::twitch("emotesv2_dcd06b30a5c24f6eb871e8f5edbd44f7", "DinoDance", &(0..9));
+        assert_eq!(
+            kappa.url(4, false, false).as_deref(),
+            Some("https://static-cdn.jtvnw.net/emoticons/v2/25/static/light/3.0")
+        );
+        let dino = Emote::twitch(
+            "emotesv2_dcd06b30a5c24f6eb871e8f5edbd44f7",
+            "DinoDance",
+            &(0..9),
+        );
         assert_eq!(dino.name, "DinoDance");
-        assert!(dino.source.url(2, true, true).unwrap().contains("/emotesv2_dcd06b30a5c24f6eb871e8f5edbd44f7/default/dark/2.0"));
+        assert!(
+            dino.source
+                .url(2, true, true)
+                .unwrap()
+                .contains("/emotesv2_dcd06b30a5c24f6eb871e8f5edbd44f7/default/dark/2.0")
+        );
     }
 
     #[test]
     fn channel_order_is_kept() {
         let own = EmoteSet::new(vec![emote("KEKW", Provider::Bttv)]);
-        let global = EmoteSet::new(vec![emote("KEKW", Provider::SevenTv), emote("catJAM", Provider::SevenTv)]);
+        let global = EmoteSet::new(vec![
+            emote("KEKW", Provider::SevenTv),
+            emote("catJAM", Provider::SevenTv),
+        ]);
         let channel = ChannelEmotes::new("1", "x", vec![Arc::new(own)], &[Arc::new(global)]);
         assert_eq!(channel.get("KEKW").unwrap().provider, Provider::Bttv);
         assert_eq!(channel.get("catJAM").unwrap().provider, Provider::SevenTv);
@@ -475,7 +543,9 @@ mod tests {
             name: name.to_owned(),
             provider,
             zero_width: false,
-            source: Source::Bttv { id: name.to_owned() },
+            source: Source::Bttv {
+                id: name.to_owned(),
+            },
             size: None,
         }
     }

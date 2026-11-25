@@ -70,7 +70,14 @@ impl Fetcher {
 
     /// The bytes of an emote image.
     pub async fn image(&self, url: &str) -> Option<Vec<u8>> {
-        let response = self.http.get(url).send().await.ok()?.error_for_status().ok()?;
+        let response = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?;
         let bytes = response.bytes().await.ok()?;
         (bytes.len() <= MAX_IMAGE_BYTES).then(|| bytes.to_vec())
     }
@@ -88,7 +95,9 @@ impl Fetcher {
         );
         let mut fetched = Fetched::default();
         if let Reply::Ok(value) = &seventv {
-            fetched.sets.push(Arc::new(EmoteSet::new(parse_seventv(value))));
+            fetched
+                .sets
+                .push(Arc::new(EmoteSet::new(parse_seventv(value))));
         }
         if let Reply::Ok(value) = &bttv {
             let (own, shared) = parse_bttv_channel(value);
@@ -96,9 +105,13 @@ impl Fetcher {
             fetched.sets.push(Arc::new(EmoteSet::new(shared)));
         }
         if let Reply::Ok(value) = &ffz {
-            fetched.sets.push(Arc::new(EmoteSet::new(parse_ffz_channel(value))));
+            fetched
+                .sets
+                .push(Arc::new(EmoteSet::new(parse_ffz_channel(value))));
         }
-        fetched.failed = [seventv, bttv, ffz].iter().any(|reply| matches!(reply, Reply::Failed));
+        fetched.failed = [seventv, bttv, ffz]
+            .iter()
+            .any(|reply| matches!(reply, Reply::Failed));
         fetched
     }
 
@@ -112,15 +125,23 @@ impl Fetcher {
         );
         let mut fetched = Fetched::default();
         if let Reply::Ok(value) = &seventv {
-            fetched.sets.push(Arc::new(EmoteSet::new(parse_seventv(value))));
+            fetched
+                .sets
+                .push(Arc::new(EmoteSet::new(parse_seventv(value))));
         }
         if let Reply::Ok(value) = &bttv {
-            fetched.sets.push(Arc::new(EmoteSet::new(parse_bttv_global(value))));
+            fetched
+                .sets
+                .push(Arc::new(EmoteSet::new(parse_bttv_global(value))));
         }
         if let Reply::Ok(value) = &ffz {
-            fetched.sets.push(Arc::new(EmoteSet::new(parse_ffz_global(value))));
+            fetched
+                .sets
+                .push(Arc::new(EmoteSet::new(parse_ffz_global(value))));
         }
-        fetched.failed = [seventv, bttv, ffz].iter().any(|reply| matches!(reply, Reply::Failed));
+        fetched.failed = [seventv, bttv, ffz]
+            .iter()
+            .any(|reply| matches!(reply, Reply::Failed));
         fetched
     }
 }

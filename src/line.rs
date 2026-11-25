@@ -38,7 +38,12 @@ impl Chip {
 /// The chips for the `badges` and `badge_info` tags of a message. Names Twitch has
 /// not told us about are left out: a row shows nothing rather than a guess.
 pub fn chips(badges: &[(String, String)], badge_info: &[(String, String)]) -> Vec<Chip> {
-    let info = |name: &str| badge_info.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str());
+    let info = |name: &str| {
+        badge_info
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    };
     let months = |name: &str| {
         info(name)
             .and_then(|value| value.parse::<u32>().ok())
@@ -75,7 +80,9 @@ pub fn chips(badges: &[(String, String)], badge_info: &[(String, String)]) -> Ve
                     let (label, name_) = tier.unwrap_or(("SUB", ""));
                     let tooltip = match (tier.is_none(), months) {
                         (false, None) => format!("{name_} subscriber"),
-                        (false, Some(months)) => format!("{name_} subscriber for {}", duration(months)),
+                        (false, Some(months)) => {
+                            format!("{name_} subscriber for {}", duration(months))
+                        }
                         (true, None) => "Subscriber".to_owned(),
                         (true, Some(months)) => format!("Subscriber for {}", duration(months)),
                     };
@@ -110,7 +117,11 @@ pub fn chips(badges: &[(String, String)], badge_info: &[(String, String)]) -> Ve
                     } else {
                         bits.to_string()
                     };
-                    Chip::new("bits", format!("BITS {short}"), format!("Cheered {bits} bits in this channel"))
+                    Chip::new(
+                        "bits",
+                        format!("BITS {short}"),
+                        format!("Cheered {bits} bits in this channel"),
+                    )
                 }
                 "hypesquad" => {
                     let house = match version.as_str() {
@@ -132,7 +143,9 @@ pub fn chips(badges: &[(String, String)], badge_info: &[(String, String)]) -> Ve
                 "staff" => Chip::new("staff", "STAFF", "Twitch Staff"),
                 "admin" => Chip::new("staff", "ADMIN", "Twitch Admin"),
                 "global_mod" => Chip::new("staff", "GLOBAL MOD", "Global Moderator"),
-                "anonymous-sub" | "anon-sub-gifter" => Chip::new("giver", "ANON", "Anonymous gifter"),
+                "anonymous-sub" | "anon-sub-gifter" => {
+                    Chip::new("giver", "ANON", "Anonymous gifter")
+                }
                 _ => return None,
             })
         })
@@ -218,10 +231,17 @@ impl Note {
 pub enum Kind {
     Chat(Chat),
     /// A message the sender paid to have stand out.
-    Announcement { chat: Chat, color: Announcement },
+    Announcement {
+        chat: Chat,
+        color: Announcement,
+    },
     /// A row of text from the server or a user's action. `user` is the text a user
     /// sent with it, shown under the first line without a name.
-    Note { note: Note, text: String, user: Option<Chat> },
+    Note {
+        note: Note,
+        text: String,
+        user: Option<Chat>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -247,7 +267,9 @@ impl Data {
     pub fn styles(&self) -> Vec<&'static str> {
         match &self.kind {
             Kind::Chat(_) => vec!["message"],
-            Kind::Announcement { color, .. } => vec!["message", "announcement", Announcement::style(*color)],
+            Kind::Announcement { color, .. } => {
+                vec!["message", "announcement", Announcement::style(*color)]
+            }
             Kind::Note { note, .. } => vec!["note", note.style()],
         }
     }
@@ -293,18 +315,19 @@ impl Default for Imp {
 impl ObjectSubclass for Imp {
     const NAME: &'static str = "AdmiralLine";
     type Type = Line;
-
 }
 
 impl ObjectImpl for Imp {
     fn properties() -> &'static [glib::ParamSpec] {
         static PROPERTIES: OnceLock<Vec<glib::ParamSpec>> = OnceLock::new();
         PROPERTIES.get_or_init(|| {
-            vec![glib::ParamSpecBoolean::builder("deleted")
-                .nick("Deleted")
-                .blurb("A moderator deleted the message; it stays, marked as deleted.")
-                .read_only()
-                .build()]
+            vec![
+                glib::ParamSpecBoolean::builder("deleted")
+                    .nick("Deleted")
+                    .blurb("A moderator deleted the message; it stays, marked as deleted.")
+                    .read_only()
+                    .build(),
+            ]
         })
     }
 
@@ -379,7 +402,12 @@ mod tests {
     #[test]
     fn known_badges_become_chips() {
         let found = chips(
-            &tags(&[("broadcaster", "1"), ("sub-gifter", "1"), ("bits", "5000"), ("hypesquad", "2")]),
+            &tags(&[
+                ("broadcaster", "1"),
+                ("sub-gifter", "1"),
+                ("bits", "5000"),
+                ("hypesquad", "2"),
+            ]),
             &[],
         );
         let labels: Vec<&str> = found.iter().map(|chip| chip.label.as_str()).collect();
@@ -396,7 +424,10 @@ mod tests {
         assert_eq!(found[1].label, "SUB 26");
         assert_eq!(found[1].tooltip, "Subscriber for 2 years and 2 months");
 
-        let prime = chips(&tags(&[("subscribed", "0")]), &[("subscriber-months".into(), "3".into())]);
+        let prime = chips(
+            &tags(&[("subscribed", "0")]),
+            &[("subscriber-months".into(), "3".into())],
+        );
         assert_eq!(prime[0].label, "PRIME 3");
         assert_eq!(prime[0].tooltip, "Prime subscriber for 3 months");
     }
@@ -404,7 +435,12 @@ mod tests {
     #[test]
     fn a_founder_shows_one_chip_and_unknown_names_show_none() {
         let found = chips(
-            &tags(&[("founder", "0"), ("subscriber", "6"), ("something-new", "1"), ("bits", "lots")]),
+            &tags(&[
+                ("founder", "0"),
+                ("subscriber", "6"),
+                ("something-new", "1"),
+                ("bits", "lots"),
+            ]),
             &[],
         );
         let labels: Vec<&str> = found.iter().map(|chip| chip.label.as_str()).collect();

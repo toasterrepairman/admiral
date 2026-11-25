@@ -112,7 +112,11 @@ where
         let (numer, denom) = frame.delay().numer_denom_ms();
         let ms = f64::from(numer) / f64::from(denom.max(1));
         // Browsers treat a GIF frame of 10 ms or less as 100 ms.
-        let delay_ms = if format == Format::Gif && ms <= 10.0 { 100.0 } else { ms };
+        let delay_ms = if format == Format::Gif && ms <= 10.0 {
+            100.0
+        } else {
+            ms
+        };
         image::imageops::replace(
             &mut canvas,
             frame.buffer(),
@@ -145,7 +149,9 @@ fn check_canvas(width: u32, height: u32) -> Result<(), Error> {
 
 fn check_total(width: u32, height: u32, frames: usize) -> Result<(), Error> {
     if u64::from(width) * u64::from(height) * frames as u64 > MAX_FRAME_PIXELS {
-        return Err(Error::Unsupported(format!("{frames} frames of {width}x{height}")));
+        return Err(Error::Unsupported(format!(
+            "{frames} frames of {width}x{height}"
+        )));
     }
     Ok(())
 }
@@ -166,14 +172,20 @@ fn first_chunk(bytes: &[u8]) -> Option<(&[u8; 4], &[u8], &[u8])> {
     let mut after = 8 + size;
     // The pad byte of an odd-sized body is left out by some encoders; a kind
     // is always four printable characters, a pad byte never.
-    if size & 1 == 1 && bytes.get(after).is_some_and(|byte| !(0x20..=0x7e).contains(byte)) {
+    if size & 1 == 1
+        && bytes
+            .get(after)
+            .is_some_and(|byte| !(0x20..=0x7e).contains(byte))
+    {
         after += 1;
     }
     Some((kind, body, bytes.get(after..).unwrap_or(&[])))
 }
 
 mod webp {
-    use super::{check_canvas, check_total, first_chunk, u24, Decoded, DecodedFrame, Error, Format};
+    use super::{
+        Decoded, DecodedFrame, Error, Format, check_canvas, check_total, first_chunk, u24,
+    };
     use std::time::Duration;
 
     /// A frame as its `ANMF` chunk describes it.
@@ -299,7 +311,8 @@ mod webp {
         file.extend_from_slice(&chunks);
         let size = (file.len() - 8) as u32;
         file[4..8].copy_from_slice(&size.to_le_bytes());
-        let rgba = image::load_from_memory_with_format(&file, image::ImageFormat::WebP)?.into_rgba8();
+        let rgba =
+            image::load_from_memory_with_format(&file, image::ImageFormat::WebP)?.into_rgba8();
         if (rgba.width(), rgba.height()) != (frame.width, frame.height) {
             return Err(Error::Unsupported(
                 "WebP frame that disagrees with its header".into(),
@@ -391,8 +404,8 @@ mod webp {
             return;
         }
         for colour in 0..3 {
-            target[colour] = ((u32::from(source[colour]) * a + u32::from(target[colour]) * b)
-                / alpha) as u8;
+            target[colour] =
+                ((u32::from(source[colour]) * a + u32::from(target[colour]) * b) / alpha) as u8;
         }
     }
 }

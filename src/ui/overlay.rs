@@ -1,7 +1,7 @@
 //! A base emote with zero-width modifiers stacked over it, exposed as one
 //! paintable so it takes one placeholder in the text.
-use std::cell::RefCell;
 use super::animated::AnimatedPaintable;
+use std::cell::RefCell;
 
 use gdk::subclass::prelude::PaintableImpl;
 use glib::subclass::prelude::*;
@@ -9,7 +9,6 @@ use gtk::gdk;
 use gtk::glib;
 use gtk::graphene;
 use gtk::prelude::*;
-
 
 glib::wrapper! {
     pub struct OverlayPaintable(ObjectSubclass<Imp>) @implements gdk::Paintable;
@@ -74,7 +73,8 @@ impl PaintableImpl for Imp {
     }
 
     fn intrinsic_aspect_ratio(&self) -> f64 {
-        self.base().map_or(1.0, |base| base.intrinsic_aspect_ratio())
+        self.base()
+            .map_or(1.0, |base| base.intrinsic_aspect_ratio())
     }
 
     fn snapshot(&self, snapshot: &gdk::Snapshot, width: f64, height: f64) {
@@ -160,4 +160,3 @@ impl OverlayPaintable {
         })
     }
 }
-

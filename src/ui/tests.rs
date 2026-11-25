@@ -50,12 +50,22 @@ impl Shown {
     /// A window of another size, for tests that look at more of the list. The
     /// default size of a window that is already shown does not change it.
     fn sized(settings: Settings, width: i32, height: i32) -> Self {
-        let core = AppCore::new(ConfigDir::at("/dev/null/admiral"), settings, Favorites::default(), Vec::new());
-        core.attach(Some(PathBuf::from("/dev/null/admiral-replay")), true).expect("the runtime starts");
+        let core = AppCore::new(
+            ConfigDir::at("/dev/null/admiral"),
+            settings,
+            Favorites::default(),
+            Vec::new(),
+        );
+        core.attach(Some(PathBuf::from("/dev/null/admiral-replay")), true)
+            .expect("the runtime starts");
         let window = MainWindow::new(&application(), &core);
         window.set_default_size(width, height);
         window.present();
-        let shown = Self { context: glib::MainContext::default(), core, window };
+        let shown = Self {
+            context: glib::MainContext::default(),
+            core,
+            window,
+        };
         shown.settle();
         shown
     }
@@ -74,7 +84,9 @@ impl Shown {
 
     /// The frames the window has drawn.
     fn frames(&self) -> i64 {
-        self.window.frame_clock().map_or(0, |clock| clock.frame_counter())
+        self.window
+            .frame_clock()
+            .map_or(0, |clock| clock.frame_counter())
     }
 
     /// Opens `channel` as the reader would, on the tab in front or a new one.
@@ -95,7 +107,9 @@ impl Shown {
     /// Has Twitch confirm the join of `channel`.
     fn connect(&self, channel: &str) {
         self.core.ingest(vec![ToMain::Link(Link::Up)]);
-        self.hears(&[&format!(":{LOGIN}!{LOGIN}@{LOGIN}.tmi.twitch.tv JOIN #{channel}")]);
+        self.hears(&[&format!(
+            ":{LOGIN}!{LOGIN}@{LOGIN}.tmi.twitch.tv JOIN #{channel}"
+        )]);
         assert_eq!(self.core.state(channel), State::Connected);
     }
 
@@ -136,8 +150,12 @@ fn application() -> adw::Application {
     }
     APP.with(|app| {
         app.get_or_init(|| {
-            let app = adw::Application::new(Some("com.toasterrepair.Admiral.Tests"), gio::ApplicationFlags::NON_UNIQUE);
-            app.register(gio::Cancellable::NONE).expect("the application starts");
+            let app = adw::Application::new(
+                Some("com.toasterrepair.Admiral.Tests"),
+                gio::ApplicationFlags::NON_UNIQUE,
+            );
+            app.register(gio::Cancellable::NONE)
+                .expect("the application starts");
             app
         })
         .clone()
@@ -208,14 +226,19 @@ fn laid_out(view: &ChatView) -> Vec<(String, f32, f32)> {
         let name = if let Ok(row) = widget.clone().downcast::<Row>() {
             row.line().and_then(|line| line.message_id())
         } else if widget.has_css_class("date-header") {
-            widget.downcast_ref::<gtk::Label>().map(|label| label.text().to_string())
+            widget
+                .downcast_ref::<gtk::Label>()
+                .map(|label| label.text().to_string())
         } else {
             None
         };
         if let Some(name) = name {
             // What stacks is the container: the item or header widget, not the
             // row or the label inside it, which sit in it with room to spare.
-            let boxed = widget.parent().and_downcast::<gtk::Widget>().unwrap_or_else(|| widget.clone());
+            let boxed = widget
+                .parent()
+                .and_downcast::<gtk::Widget>()
+                .unwrap_or_else(|| widget.clone());
             let bounds = boxed.compute_bounds(list).expect("laid out under the list");
             found.push((name, bounds.y(), bounds.height()));
             return;
@@ -269,7 +292,10 @@ fn rows_of(view: &ChatView) -> Vec<Row> {
 fn row_of(view: &ChatView, id: &str) -> Row {
     rows_of(view)
         .into_iter()
-        .find(|row| row.line().is_some_and(|line| line.message_id().as_deref() == Some(id)))
+        .find(|row| {
+            row.line()
+                .is_some_and(|line| line.message_id().as_deref() == Some(id))
+        })
         .unwrap_or_else(|| panic!("no row has {id}"))
 }
 
@@ -283,7 +309,10 @@ fn bottom(view: &ChatView) -> f64 {
 fn scroll(shown: &Shown, view: &ChatView, value: f64) {
     view.user_scrolled();
     let adjustment = view.scrolled_window().vadjustment();
-    adjustment.set_value(value.clamp(adjustment.lower(), adjustment.upper() - adjustment.page_size()));
+    adjustment.set_value(value.clamp(
+        adjustment.lower(),
+        adjustment.upper() - adjustment.page_size(),
+    ));
     spin(&shown.context, LET_GO);
 }
 
@@ -309,7 +338,10 @@ fn the_list_follows_the_newest_message_while_the_reader_is_at_the_end() {
         let view = shown.view("forsen");
         shown.add("forsen", 0, 40, 0);
         shown.settle();
-        assert!(shown.frames() > 0, "the window draws frames on this display");
+        assert!(
+            shown.frames() > 0,
+            "the window draws frames on this display"
+        );
         assert!(view.is_mapped());
         // More than a window full, so following has something to do.
         assert!(bottom(&view) > 0.0);
@@ -344,7 +376,10 @@ fn a_reader_who_left_the_end_is_not_followed_until_they_return() {
         shown.settle();
         let now = on_show(&view);
         assert!(same(&where_it_was, &now), "{where_it_was:?} then {now:?}");
-        assert_eq!((view.unread_count(), view.pill_text()), (5, Some("5 new messages".to_owned())));
+        assert_eq!(
+            (view.unread_count(), view.pill_text()),
+            (5, Some("5 new messages".to_owned()))
+        );
 
         // Stillness is no return: the view this replaces followed again three
         // seconds after the reader stopped scrolling.
@@ -397,7 +432,13 @@ fn trimming_old_messages_never_shifts_what_is_on_show() {
         shown.add("forsen", 240, 10, 0);
         shown.settle();
         let model = shown.core.model("forsen");
-        assert_eq!((model.len(), model.line(0).and_then(|line| line.message_id())), (200, Some("m50".to_owned())));
+        assert_eq!(
+            (
+                model.len(),
+                model.line(0).and_then(|line| line.message_id())
+            ),
+            (200, Some("m50".to_owned()))
+        );
         let now = on_show(&view);
         assert!(same(&where_it_was, &now), "{where_it_was:?} then {now:?}");
         assert_eq!((view.is_following(), view.unread_count()), (false, 10));
@@ -452,14 +493,20 @@ fn switching_tabs_or_hiding_the_window_keeps_where_the_reader_is() {
         let now = on_show(&first);
         assert!(same(&where_it_was, &now), "{where_it_was:?} then {now:?}");
         assert!(!first.is_following());
-        assert_eq!((first.unread_count(), first.pill_text().as_deref()), (5, Some("5 new messages")));
+        assert_eq!(
+            (first.unread_count(), first.pill_text().as_deref()),
+            (5, Some("5 new messages"))
+        );
         assert!(!shown.shown_in("forsen").expect("a tab").0.needs_attention());
 
         // The tab that follows kept following.
         shown.window.select("xqc");
         shown.settle();
         assert!(second.at_end() && second.is_following());
-        assert_eq!((second.unread_count(), last_on_show(&second)), (0, "m42".to_owned()));
+        assert_eq!(
+            (second.unread_count(), last_on_show(&second)),
+            (0, "m42".to_owned())
+        );
         shown.close();
     });
 }
@@ -471,7 +518,10 @@ fn headers_name_days_the_way_a_reader_does() {
     let today = NaiveDate::from_ymd_opt(2026, 11, 25).unwrap();
     assert_eq!(day(today, today), "Today");
     assert_eq!(day(today.pred_opt().unwrap(), today), "Yesterday");
-    assert_eq!(day(NaiveDate::from_ymd_opt(2026, 11, 3).unwrap(), today), "Tuesday 3 November 2026");
+    assert_eq!(
+        day(NaiveDate::from_ymd_opt(2026, 11, 3).unwrap(), today),
+        "Tuesday 3 November 2026"
+    );
 }
 
 #[test]
@@ -490,7 +540,15 @@ fn date_headers_stand_before_the_first_message_of_a_day() {
         let today = Local::now().date_naive();
         let oldest = today.checked_sub_days(Days::new(3)).unwrap();
         let before_today = today.checked_sub_days(Days::new(2)).unwrap();
-        let named = |date: NaiveDate| format!("{} {} {} {}", date.format("%A"), date.day(), date.format("%B"), date.year());
+        let named = |date: NaiveDate| {
+            format!(
+                "{} {} {} {}",
+                date.format("%A"),
+                date.day(),
+                date.format("%B"),
+                date.year()
+            )
+        };
         let laid = laid_out(&view);
         let names: Vec<&str> = laid.iter().map(|(name, _, _)| name.as_str()).collect();
         assert_eq!(
@@ -512,18 +570,40 @@ fn date_headers_stand_before_the_first_message_of_a_day() {
         );
         // A header and the rows around it make one stack, each on the last.
         for (above, below) in laid.iter().zip(&laid[1..]) {
-            assert!((above.1 + above.2 - below.1).abs() <= 0.5, "{above:?} then {below:?}");
+            assert!(
+                (above.1 + above.2 - below.1).abs() <= 0.5,
+                "{above:?} then {below:?}"
+            );
         }
         // All of it fits: the last message is in view.
         assert_eq!((laid.len(), view.at_end()), (12, true));
 
         // The list hears where the days start through the selection it reads.
-        let selection = view.list().model().and_downcast::<gtk::SingleSelection>().expect("one selection");
-        let sections: Vec<(u32, u32)> = (0..8).map(|position| selection.section(position)).collect();
-        assert_eq!(sections, [(0, 2), (0, 2), (2, 4), (2, 4), (4, 6), (4, 6), (6, 8), (6, 8)]);
+        let selection = view
+            .list()
+            .model()
+            .and_downcast::<gtk::SingleSelection>()
+            .expect("one selection");
+        let sections: Vec<(u32, u32)> =
+            (0..8).map(|position| selection.section(position)).collect();
+        assert_eq!(
+            sections,
+            [
+                (0, 2),
+                (0, 2),
+                (2, 4),
+                (2, 4),
+                (4, 6),
+                (4, 6),
+                (6, 8),
+                (6, 8)
+            ]
+        );
         let changes = Rc::new(RefCell::new(Vec::new()));
         let seen = changes.clone();
-        selection.connect_sections_changed(move |_, position, n_items| seen.borrow_mut().push((position, n_items)));
+        selection.connect_sections_changed(move |_, position, n_items| {
+            seen.borrow_mut().push((position, n_items))
+        });
         shown.add("forsen", 8, 1, 0);
         shown.settle();
         assert!(changes.borrow().contains(&(8, 1)), "{:?}", changes.borrow());
@@ -533,7 +613,11 @@ fn date_headers_stand_before_the_first_message_of_a_day() {
         view.headers_named_for(today.pred_opt().unwrap());
         shown.add("forsen", 9, 1, 0);
         shown.settle();
-        assert!(changes.borrow().contains(&(0, 10)), "{:?}", changes.borrow());
+        assert!(
+            changes.borrow().contains(&(0, 10)),
+            "{:?}",
+            changes.borrow()
+        );
         let in_view = on_show(&view);
         let names: Vec<&str> = in_view.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(&names[names.len() - 5..], ["Today", "m6", "m7", "m8", "m9"]);
@@ -578,8 +662,15 @@ fn only_the_emotes_on_show_are_held() {
         // Each message needs an image of its own, and the list keeps bound some
         // two hundred rows beyond the few that fit.
         const N: usize = 240;
-        lists(&shown, (0..N).map(|n| emote(&format!("E{n}"), &format!("e{n}"))).collect());
-        let lines: Vec<String> = (0..N).map(|n| said(&format!("m{n}"), &format!("E{n}"))).collect();
+        lists(
+            &shown,
+            (0..N)
+                .map(|n| emote(&format!("E{n}"), &format!("e{n}")))
+                .collect(),
+        );
+        let lines: Vec<String> = (0..N)
+            .map(|n| said(&format!("m{n}"), &format!("E{n}")))
+            .collect();
         shown.hears(&lines);
         shown.settle();
 
@@ -587,7 +678,10 @@ fn only_the_emotes_on_show_are_held() {
         fn state(shown: &Shown, view: &ChatView) -> (usize, usize, usize) {
             let rows = rows_of(view);
             let lent = shown.core.lent_images();
-            let holding = rows.iter().filter(|row| row.body().paintable(0).is_some()).count();
+            let holding = rows
+                .iter()
+                .filter(|row| row.body().paintable(0).is_some())
+                .count();
             let mapped = rows.iter().filter(|row| row.is_mapped()).count();
             (lent, holding, mapped)
         }
@@ -599,8 +693,14 @@ fn only_the_emotes_on_show_are_held() {
                     format!(
                         "{}{}{}",
                         if row.is_mapped() { 'm' } else { '-' },
-                        if row.body().paintable(0).is_some() { 'h' } else { '-' },
-                        row.line().and_then(|line| line.message_id()).unwrap_or_default()
+                        if row.body().paintable(0).is_some() {
+                            'h'
+                        } else {
+                            '-'
+                        },
+                        row.line()
+                            .and_then(|line| line.message_id())
+                            .unwrap_or_default()
                     )
                 })
                 .collect::<Vec<_>>()
@@ -609,14 +709,21 @@ fn only_the_emotes_on_show_are_held() {
         let holds = |view: &ChatView, id: &str| {
             rows_of(view)
                 .into_iter()
-                .find(|row| row.line().is_some_and(|line| line.message_id().as_deref() == Some(id)))
+                .find(|row| {
+                    row.line()
+                        .is_some_and(|line| line.message_id().as_deref() == Some(id))
+                })
                 .is_some_and(|row| row.body().paintable(0).is_some())
         };
 
         // Every row was bound and asked for its emote, and the rows on show alone
         // hold an image: the store lends as many as the rows on show hold.
         let (lent, holding, mapped) = state(&shown, &view);
-        assert!(mapped > 2 && mapped < 50, "mapped {mapped}: {}", tell(&view));
+        assert!(
+            mapped > 2 && mapped < 50,
+            "mapped {mapped}: {}",
+            tell(&view)
+        );
         assert_eq!(
             (lent, holding, mapped),
             (holding, mapped, holding),
@@ -628,7 +735,10 @@ fn only_the_emotes_on_show_are_held() {
         // Watched weakly: a strong clone here would count as a holder itself.
         let held: glib::WeakRef<gdk::Paintable> = glib::WeakRef::new();
         held.set(row_of(&view, &last).body().paintable(0).as_ref());
-        assert_eq!((holds(&view, "m0"), held.upgrade().is_some()), (false, true));
+        assert_eq!(
+            (holds(&view, "m0"), held.upgrade().is_some()),
+            (false, true)
+        );
 
         // Scrolled to the start, the first rows hold theirs and the last row has handed its back.
         scroll(&shown, &view, 0.0);
@@ -669,7 +779,10 @@ fn emote(name: &str, id: &str) -> Emote {
 fn lists(shown: &Shown, emotes: Vec<Emote>) {
     shown.core.ingest(vec![ToMain::Emotes {
         channel: Some("51883159".to_owned()),
-        fetched: Arc::new(Fetched { sets: vec![Arc::new(EmoteSet::new(emotes))], failed: false }),
+        fetched: Arc::new(Fetched {
+            sets: vec![Arc::new(EmoteSet::new(emotes))],
+            failed: false,
+        }),
     }]);
 }
 
@@ -686,9 +799,15 @@ fn the_readers_scrolling_is_seen_before_the_list_moves() {
         assert!(controllers(&view).contains(&(gtk::EventControllerScroll::static_type(), early)));
         // And so is a hand on the scrollbar, before the scrollbar itself moves.
         let scrollbar = view.scrolled_window().vscrollbar();
-        assert!(controllers(&scrollbar).contains(&(gtk::EventControllerLegacy::static_type(), early)));
+        assert!(
+            controllers(&scrollbar).contains(&(gtk::EventControllerLegacy::static_type(), early))
+        );
         // The channel field has its keys.
-        assert!(controllers(&view.entry()).iter().any(|(kind, _)| *kind == gtk::EventControllerKey::static_type()));
+        assert!(
+            controllers(&view.entry())
+                .iter()
+                .any(|(kind, _)| *kind == gtk::EventControllerKey::static_type())
+        );
         shown.close();
     });
 }
@@ -730,7 +849,10 @@ fn the_window_opens_its_dialogs_and_reuses_a_channels_tab() {
         // Starred, the channel is a favourite, and is offered while typing.
         let _ = gtk::prelude::WidgetExt::activate_action(&shown.window, "win.toggle-starred", None);
         shown.settle();
-        assert!(shown.core.is_starred("xqc"), "the front tab's channel is starred");
+        assert!(
+            shown.core.is_starred("xqc"),
+            "the front tab's channel is starred"
+        );
         let _ = xqc.entry().set_text("xq");
         shown.settle();
         assert!(popover_shown(&xqc), "the completion offers the favourite");
@@ -740,11 +862,18 @@ fn the_window_opens_its_dialogs_and_reuses_a_channels_tab() {
         // The dialogs present over the window, one after another, and close.
         // Presentation and closing are animated, so both wait for their moment.
         for name in ["settings", "shortcuts", "about"] {
-            let _ = gtk::prelude::WidgetExt::activate_action(&shown.window, &format!("win.{name}"), None);
+            let _ = gtk::prelude::WidgetExt::activate_action(
+                &shown.window,
+                &format!("win.{name}"),
+                None,
+            );
             let dialog = wait_dialog(&shown, true).unwrap_or_else(|| panic!("{name} presents"));
             dialog.force_close();
             let _ = wait_dialog(&shown, false);
-            assert!(shown.window.visible_dialog().is_none(), "{name} closed again");
+            assert!(
+                shown.window.visible_dialog().is_none(),
+                "{name} closed again"
+            );
         }
         shown.close();
     });

@@ -29,11 +29,13 @@ where
     A: Arguments,
     F: Fn(&T, A) + 'static,
 {
-    obj.upcast_ref::<glib::Object>().connect_local(signal, false, move |values| {
-        let (Ok(sender), Some(arguments)) = (values[0].get::<T>(), A::take(&values[1..])) else {
-            return None;
-        };
-        handle(&sender, arguments);
-        None
-    })
+    obj.upcast_ref::<glib::Object>()
+        .connect_local(signal, false, move |values| {
+            let (Ok(sender), Some(arguments)) = (values[0].get::<T>(), A::take(&values[1..]))
+            else {
+                return None;
+            };
+            handle(&sender, arguments);
+            None
+        })
 }

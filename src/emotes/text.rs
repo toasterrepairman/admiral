@@ -34,7 +34,13 @@ pub fn resolve(
         let start = range.start.min(chars.len());
         let end = range.end.min(chars.len()).max(start);
         if end > start {
-            slots.insert(start, Slot { emotes: vec![Emote::twitch(id, text, &(start..end))], end });
+            slots.insert(
+                start,
+                Slot {
+                    emotes: vec![Emote::twitch(id, text, &(start..end))],
+                    end,
+                },
+            );
         }
     }
 
@@ -61,10 +67,9 @@ pub fn resolve(
             let (start, end) = (i + from, i + to);
             if emote.zero_width {
                 // Over the image right in front of it, when only whitespace lies between.
-                let under = slots
-                    .range_mut(..start)
-                    .next_back()
-                    .filter(|(_, slot)| slot.end <= start && chars[slot.end..start].iter().all(|c| c.is_whitespace()));
+                let under = slots.range_mut(..start).next_back().filter(|(_, slot)| {
+                    slot.end <= start && chars[slot.end..start].iter().all(|c| c.is_whitespace())
+                });
                 if let Some((_, slot)) = under {
                     slot.emotes.push(emote);
                     slot.end = end;
@@ -72,7 +77,13 @@ pub fn resolve(
                     continue;
                 }
             }
-            slots.insert(start, Slot { emotes: vec![emote], end });
+            slots.insert(
+                start,
+                Slot {
+                    emotes: vec![emote],
+                    end,
+                },
+            );
         }
         i = end;
     }
@@ -103,7 +114,10 @@ pub fn resolve(
 
 /// Matches a word with the punctuation trimmed off it, so `KEKW,` and `"(KEKW)"` count;
 /// says which part of the word matched.
-fn lookup_word(word: &[char], lookup: &dyn Fn(&str) -> Option<Emote>) -> Option<(usize, usize, Emote)> {
+fn lookup_word(
+    word: &[char],
+    lookup: &dyn Fn(&str) -> Option<Emote>,
+) -> Option<(usize, usize, Emote)> {
     let first = word.iter().position(|c| c.is_alphanumeric());
     let last = word.iter().rposition(|c| c.is_alphanumeric());
     let mut cuts = vec![(0, word.len())];
@@ -128,7 +142,9 @@ mod tests {
             name: name.to_owned(),
             provider: Provider::Bttv,
             zero_width,
-            source: Source::Bttv { id: name.to_owned() },
+            source: Source::Bttv {
+                id: name.to_owned(),
+            },
             size: None,
         }
     }
@@ -153,13 +169,19 @@ mod tests {
 
     #[test]
     fn plain_text() {
-        assert_eq!(run("hello world", &[("KEKW", false)]), vec![text("hello world")]);
+        assert_eq!(
+            run("hello world", &[("KEKW", false)]),
+            vec![text("hello world")]
+        );
         assert_eq!(run("  ", &[("KEKW", false)]), vec![text("  ")]);
     }
 
     #[test]
     fn whole_words_with_punctuation_around() {
-        let segments = run("hello KEKW, (catJAM) \"KEKW\" KEKW! ™KEKW™", &[("KEKW", false), ("catJAM", false)]);
+        let segments = run(
+            "hello KEKW, (catJAM) \"KEKW\" KEKW! ™KEKW™",
+            &[("KEKW", false), ("catJAM", false)],
+        );
         assert_eq!(
             segments,
             vec![
@@ -180,13 +202,19 @@ mod tests {
 
     #[test]
     fn inside_a_word_is_not_an_emote() {
-        assert_eq!(run("xKEKWy KEKWW", &[("KEKW", false)]), vec![text("xKEKWy KEKWW")]);
+        assert_eq!(
+            run("xKEKWy KEKWW", &[("KEKW", false)]),
+            vec![text("xKEKWy KEKWW")]
+        );
     }
 
     #[test]
     fn zero_width_stacks_and_loses_its_space() {
         assert_eq!(
-            run("KEKW SoSnowy IceCold", &[("KEKW", false), ("SoSnowy", true), ("IceCold", true)]),
+            run(
+                "KEKW SoSnowy IceCold",
+                &[("KEKW", false), ("SoSnowy", true), ("IceCold", true)]
+            ),
             vec![Segment::Image(vec![
                 emote("KEKW", false),
                 emote("SoSnowy", true),
@@ -233,11 +261,9 @@ mod tests {
 
     #[test]
     fn twitch_ranges_win_over_words() {
-        let segments = resolve(
-            "hi Kappa, KEKW",
-            &[(3..8, "25".to_owned())],
-            &|word| (word == "KEKW").then(|| emote("KEKW", false)),
-        );
+        let segments = resolve("hi Kappa, KEKW", &[(3..8, "25".to_owned())], &|word| {
+            (word == "KEKW").then(|| emote("KEKW", false))
+        });
         assert_eq!(
             segments,
             vec![
@@ -251,10 +277,16 @@ mod tests {
         let segments = resolve("xxKappayy", &[(2..7, "25".to_owned())], &|_| None);
         assert_eq!(
             segments,
-            vec![text("xx"), Segment::Image(vec![twitch("Kappa", "25")]), text("yy")]
+            vec![
+                text("xx"),
+                Segment::Image(vec![twitch("Kappa", "25")]),
+                text("yy")
+            ]
         );
         // And the word around a range is not looked up as a whole.
-        let segments = resolve("xxKappayy", &[(2..7, "25".to_owned())], &|word| (word == "xxKappayy").then(|| emote("xxKappayy", false)));
+        let segments = resolve("xxKappayy", &[(2..7, "25".to_owned())], &|word| {
+            (word == "xxKappayy").then(|| emote("xxKappayy", false))
+        });
         assert_eq!(segments.len(), 3);
     }
 
@@ -263,7 +295,11 @@ mod tests {
         let segments = resolve("éé Kappa éé", &[(3..8, "25".to_owned())], &|_| None);
         assert_eq!(
             segments,
-            vec![text("éé "), Segment::Image(vec![twitch("Kappa", "25")]), text(" éé")]
+            vec![
+                text("éé "),
+                Segment::Image(vec![twitch("Kappa", "25")]),
+                text(" éé")
+            ]
         );
     }
 
@@ -276,13 +312,26 @@ mod tests {
         );
         // Bounds outside the text, or the wrong way round, place nothing.
         assert_eq!(
-            resolve("ab", &[(9..9, "25".to_owned()), (5..6, "25".to_owned()), (1..1, "25".to_owned()), (2..1, "25".to_owned())], &|_| None),
+            resolve(
+                "ab",
+                &[
+                    (9..9, "25".to_owned()),
+                    (5..6, "25".to_owned()),
+                    (1..1, "25".to_owned()),
+                    (2..1, "25".to_owned())
+                ],
+                &|_| None
+            ),
             vec![text("ab")]
         );
         assert_eq!(resolve("", &[(0..1, "25".to_owned())], &|_| None), vec![]);
         // The later range of two at one place wins.
         assert_eq!(
-            resolve("ab", &[(0..1, "25".to_owned()), (0..2, "26".to_owned())], &|_| None),
+            resolve(
+                "ab",
+                &[(0..1, "25".to_owned()), (0..2, "26".to_owned())],
+                &|_| None
+            ),
             vec![Segment::Image(vec![twitch("ab", "26")])]
         );
     }

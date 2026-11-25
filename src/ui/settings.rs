@@ -1,8 +1,8 @@
 //! The dialogs of the menu: the settings, the keyboard shortcuts and the about
 //! box. A setting applies as soon as it changes.
 
-use glib::clone;
 use adw::prelude::*;
+use glib::clone;
 
 use crate::config::Settings;
 use crate::core::AppCore;
@@ -137,10 +137,18 @@ fn spin(
     let row = adw::SpinRow::new(Some(&adjustment), step, digits);
     row.set_title(title);
     row.set_subtitle(subtitle);
-    row.connect_value_notify(clone!(#[weak] core, #[weak] row, #[upgrade_or] return, move |_| {
-        let value = row.value();
-        core.update_settings(|settings| set(settings, value));
-    }));
+    row.connect_value_notify(clone!(
+        #[weak]
+        core,
+        #[weak]
+        row,
+        #[upgrade_or]
+        return,
+        move |_| {
+            let value = row.value();
+            core.update_settings(|settings| set(settings, value));
+        }
+    ));
     row
 }
 
@@ -156,10 +164,18 @@ fn toggle(
     row.set_title(title);
     row.set_subtitle(subtitle);
     row.set_active(active);
-    row.connect_active_notify(clone!(#[weak] core, #[weak] row, #[upgrade_or] return, move |_| {
-        let active = row.is_active();
-        core.update_settings(|settings| set(settings, active));
-    }));
+    row.connect_active_notify(clone!(
+        #[weak]
+        core,
+        #[weak]
+        row,
+        #[upgrade_or]
+        return,
+        move |_| {
+            let active = row.is_active();
+            core.update_settings(|settings| set(settings, active));
+        }
+    ));
     row
 }
 

@@ -15,8 +15,8 @@ use chrono::NaiveDate;
 use gio::subclass::prelude::*;
 use glib::clone;
 use gtk::glib;
-use gtk::subclass::prelude::*;
 use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 
 use crate::line::Line;
 
@@ -55,7 +55,11 @@ impl ListModelImpl for ModelImp {
     }
 
     fn item(&self, position: u32) -> Option<glib::Object> {
-        self.lines.borrow().get(position as usize).cloned().map(|line| line.upcast())
+        self.lines
+            .borrow()
+            .get(position as usize)
+            .cloned()
+            .map(|line| line.upcast())
     }
 }
 
@@ -87,9 +91,13 @@ impl LineModel {
     pub fn section(&self, position: u32) -> (u32, u32) {
         let sections = self.imp().sections.borrow();
         let lines = self.imp().lines.borrow();
-        let index = sections.partition_point(|(start, _)| *start <= position).saturating_sub(1);
+        let index = sections
+            .partition_point(|(start, _)| *start <= position)
+            .saturating_sub(1);
         let start = sections.get(index).map_or(0, |(start, _)| *start);
-        let end = sections.get(index + 1).map_or(lines.len() as u32, |(start, _)| *start);
+        let end = sections
+            .get(index + 1)
+            .map_or(lines.len() as u32, |(start, _)| *start);
         (start, end)
     }
 
@@ -115,7 +123,11 @@ impl LineModel {
         let position = {
             let mut lines = imp.lines.borrow_mut();
             let position = lines.len() as u32;
-            let new_day = imp.sections.borrow().last().map_or(true, |(_, last)| *last != line.date());
+            let new_day = imp
+                .sections
+                .borrow()
+                .last()
+                .map_or(true, |(_, last)| *last != line.date());
             if new_day {
                 imp.sections.borrow_mut().push((position, line.date()));
             }
@@ -133,7 +145,11 @@ impl LineModel {
     /// Says whether there was one.
     pub fn mark_deleted(&self, id: &str, keep: bool) -> bool {
         let imp = self.imp();
-        let found = imp.lines.borrow().iter().rposition(|line| line.message_id().as_deref() == Some(id));
+        let found = imp
+            .lines
+            .borrow()
+            .iter()
+            .rposition(|line| line.message_id().as_deref() == Some(id));
         let Some(position) = found else {
             return false;
         };
@@ -163,7 +179,10 @@ impl LineModel {
             let lines = self.imp().lines.borrow();
             let mut sections = Vec::new();
             for (position, line) in lines.iter().enumerate() {
-                if sections.last().map_or(true, |(_, last)| *last != line.date()) {
+                if sections
+                    .last()
+                    .map_or(true, |(_, last)| *last != line.date())
+                {
                     sections.push((position as u32, line.date()));
                 }
             }
@@ -218,7 +237,9 @@ impl ListModelImpl for SectionedImp {
 
 impl SectionModelImpl for SectionedImp {
     fn section(&self, position: u32) -> (u32, u32) {
-        self.obj().model().map_or((0, 0), |model| model.section(position))
+        self.obj()
+            .model()
+            .map_or((0, 0), |model| model.section(position))
     }
 }
 
@@ -229,7 +250,8 @@ impl Sectioned {
         let handler = model.connect_items_changed(clone!(
             #[weak]
             shown,
-            #[upgrade_or] return,
+            #[upgrade_or]
+            return,
             move |_, position, removed, added| shown.changed(position, removed, added)
         ));
         shown.imp().model.replace(Some((model.clone(), handler)));
@@ -253,7 +275,11 @@ impl Sectioned {
 
     /// The messages shown.
     pub fn model(&self) -> Option<LineModel> {
-        self.imp().model.borrow().as_ref().map(|(model, _)| model.clone())
+        self.imp()
+            .model
+            .borrow()
+            .as_ref()
+            .map(|(model, _)| model.clone())
     }
 }
 
@@ -266,7 +292,10 @@ mod tests {
 
     /// A message with the id, sent at noon on November `day`.
     fn line(day: u32, id: &str) -> Line {
-        let date = NaiveDate::from_ymd_opt(2026, 11, day).unwrap().and_hms_opt(12, 0, 0).unwrap();
+        let date = NaiveDate::from_ymd_opt(2026, 11, day)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
         Line::new(Data {
             at: Local.from_local_datetime(&date).unwrap(),
             kind: Kind::Chat(Chat {
@@ -320,7 +349,12 @@ mod tests {
         }
         model.push(line(22, "c0"));
         assert_eq!(
-            (model.section(0), model.section(2), model.section(3), model.section(5)),
+            (
+                model.section(0),
+                model.section(2),
+                model.section(3),
+                model.section(5)
+            ),
             ((0, 3), (0, 3), (3, 5), (5, 6))
         );
         // 244 more that day: 250 is the cap plus its batch of 50, so 50 go: the
@@ -328,7 +362,10 @@ mod tests {
         for n in 1..245 {
             model.push(line(22, &format!("c{n}")));
         }
-        assert_eq!((model.len(), model.line(0).unwrap().message_id().as_deref()), (200, Some("c45")));
+        assert_eq!(
+            (model.len(), model.line(0).unwrap().message_id().as_deref()),
+            (200, Some("c45"))
+        );
         assert_eq!((model.section(0), model.section(199)), ((0, 200), (0, 200)));
     }
 
@@ -354,11 +391,17 @@ mod tests {
         model.push(line(24, "late"));
         model.push(line(25, "early"));
         model.push(line(25, "later"));
-        assert_eq!((model.section(0), model.section(1), model.section(2)), ((0, 1), (1, 3), (1, 3)));
+        assert_eq!(
+            (model.section(0), model.section(1), model.section(2)),
+            ((0, 1), (1, 3), (1, 3))
+        );
         assert_eq!(model.section(99), (1, 3));
         // The first message of a day that leaves hands its section to the next.
         assert!(model.mark_deleted("early", false));
-        assert_eq!((model.len(), model.section(0), model.section(1)), (2, (0, 1), (1, 2)));
+        assert_eq!(
+            (model.len(), model.section(0), model.section(1)),
+            (2, (0, 1), (1, 2))
+        );
         assert!(model.mark_deleted("later", false));
         assert_eq!(model.section(1), (0, 1));
     }

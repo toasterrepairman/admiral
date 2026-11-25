@@ -3,11 +3,11 @@
 //! placeholder rects by the layout manager.
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use glib::subclass::prelude::*;
 use glib::subclass::Signal;
+use glib::subclass::prelude::*;
 use gtk::gdk;
 use gtk::glib;
 use gtk::pango;
@@ -208,7 +208,6 @@ impl ObjectSubclass for BodyImp {
     fn class_init(klass: &mut Self::Class) {
         klass.set_layout_manager_type::<InlineLayout>();
     }
-
 }
 
 impl ObjectImpl for BodyImp {
@@ -216,9 +215,11 @@ impl ObjectImpl for BodyImp {
         static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
         SIGNALS.get_or_init(|| {
             // An emote was clicked: the index of the image and its picture.
-            vec![Signal::builder("emote-clicked")
-                .param_types([u32::static_type(), gtk::Picture::static_type()])
-                .build()]
+            vec![
+                Signal::builder("emote-clicked")
+                    .param_types([u32::static_type(), gtk::Picture::static_type()])
+                    .build(),
+            ]
         })
     }
 
@@ -315,7 +316,8 @@ impl BodyImp {
         if label.direction() != gtk::TextDirection::Ltr {
             xalign = 1.0 - xalign;
         }
-        let offset_x = (xalign * f64::from(width - logical.width()) - f64::from(logical.x())).floor();
+        let offset_x =
+            (xalign * f64::from(width - logical.width()) - f64::from(logical.x())).floor();
         let offset_y = if baseline != -1 {
             f64::from(baseline) - f64::from(layout.baseline()) / SCALE
         } else {
@@ -506,7 +508,10 @@ impl MessageBody {
     }
 
     /// A link in the text was activated; return `true` when it was opened.
-    pub fn connect_activate_link<F: Fn(&Self, &str) -> bool + 'static>(&self, f: F) -> glib::SignalHandlerId {
+    pub fn connect_activate_link<F: Fn(&Self, &str) -> bool + 'static>(
+        &self,
+        f: F,
+    ) -> glib::SignalHandlerId {
         let body = self.downgrade();
         self.imp().label.connect_activate_link(move |_, uri| {
             if body.upgrade().is_some_and(|body| f(&body, uri)) {
@@ -519,16 +524,21 @@ impl MessageBody {
 
     /// An emote of the body was clicked: the image's index (see [`Self::emotes`]) and
     /// the picture it is drawn by.
-    pub fn connect_emote_clicked<F: Fn(&Self, u32, gtk::Picture) + 'static>(&self, f: F) -> glib::SignalHandlerId {
+    pub fn connect_emote_clicked<F: Fn(&Self, u32, gtk::Picture) + 'static>(
+        &self,
+        f: F,
+    ) -> glib::SignalHandlerId {
         self.connect_local("emote-clicked", false, move |args| {
             let body = args[0]
                 .get::<Option<glib::Object>>()
                 .ok()
                 .flatten()
                 .and_then(|object| object.downcast::<Self>().ok());
-            let (Some(body), Ok(index), Ok(Some(picture))) =
-                (body, args[1].get::<u32>(), args[2].get::<Option<gtk::Picture>>())
-            else {
+            let (Some(body), Ok(index), Ok(Some(picture))) = (
+                body,
+                args[1].get::<u32>(),
+                args[2].get::<Option<gtk::Picture>>(),
+            ) else {
                 return None;
             };
             f(&body, index, picture);

@@ -290,9 +290,15 @@ impl AnimationClock {
         let now = Instant::now();
         if !state.enabled {
             // No timer runs to do this: what stopped being drawn goes now.
-            state.live.retain(|live| now.duration_since(live.drawn) <= LIVE_FOR);
+            state
+                .live
+                .retain(|live| now.duration_since(live.drawn) <= LIVE_FOR);
         }
-        if let Some(live) = state.live.iter_mut().find(|live| live.paintable == *paintable) {
+        if let Some(live) = state
+            .live
+            .iter_mut()
+            .find(|live| live.paintable == *paintable)
+        {
             live.drawn = now;
             return;
         }

@@ -45,15 +45,27 @@ fn activate(app: &adw::Application) {
     style::set_text_scale(core.settings().font_scale);
     let manager = adw::StyleManager::for_display(&display);
     core.set_dark(manager.is_dark());
-    manager.connect_dark_notify(clone!(#[weak] core, #[upgrade_or] return, move |manager| {
-        core.set_dark(manager.is_dark());
-    }));
+    manager.connect_dark_notify(clone!(
+        #[weak]
+        core,
+        #[upgrade_or]
+        return,
+        move |manager| {
+            core.set_dark(manager.is_dark());
+        }
+    ));
     let gtk_settings = gtk::Settings::for_display(&display);
     let text_scale = |settings: &gtk::Settings| core::text_scale(settings.gtk_xft_dpi());
     core.set_text_scale(text_scale(&gtk_settings));
-    gtk_settings.connect_gtk_xft_dpi_notify(clone!(#[weak] core, #[upgrade_or] return, move |settings| {
-        core.set_text_scale(text_scale(settings));
-    }));
+    gtk_settings.connect_gtk_xft_dpi_notify(clone!(
+        #[weak]
+        core,
+        #[upgrade_or]
+        return,
+        move |settings| {
+            core.set_text_scale(text_scale(settings));
+        }
+    ));
 
     let window = MainWindow::new(app, &core);
     core.set_scale(window.scale_factor());

@@ -10,8 +10,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 pub const FAVORITES_FILE: &str = "favorites.toml";
 pub const SETTINGS_FILE: &str = "settings.toml";
@@ -94,7 +94,8 @@ impl Favorites {
             list.sort();
             list.dedup();
         }
-        self.starred.retain(|starred| self.channels.contains(starred));
+        self.starred
+            .retain(|starred| self.channels.contains(starred));
     }
 }
 
@@ -175,7 +176,11 @@ impl Settings {
             }
         }
         self.session = session;
-        self.active = self.active.take().map(|channel| login(&channel)).filter(|channel| self.session.contains(channel));
+        self.active = self
+            .active
+            .take()
+            .map(|channel| login(&channel))
+            .filter(|channel| self.session.contains(channel));
         self
     }
 }
@@ -243,7 +248,12 @@ impl ConfigDir {
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return (T::default(), None),
-            Err(error) => return (T::default(), Some(format!("{name} could not be read: {error}"))),
+            Err(error) => {
+                return (
+                    T::default(),
+                    Some(format!("{name} could not be read: {error}")),
+                );
+            }
         };
         match toml::from_str(&text) {
             Ok(value) => (value, None),
@@ -303,7 +313,11 @@ fn write(path: &Path, text: &str) -> io::Result<()> {
         if let Some(directory) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
             fs::create_dir_all(directory)?;
         }
-        let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(&temporary)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&temporary)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         drop(file);
@@ -326,7 +340,8 @@ mod tests {
 
     impl Scratch {
         fn new(name: &str) -> Scratch {
-            let path = std::env::temp_dir().join(format!("admiral-config-{}-{name}", std::process::id()));
+            let path =
+                std::env::temp_dir().join(format!("admiral-config-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).expect("a scratch directory");
             Scratch(path)
@@ -384,11 +399,19 @@ mod tests {
         // Forgetting takes the star with it.
         assert!(favorites.forget("xqc"));
         assert!(!favorites.forget("xqc"));
-        assert_eq!((favorites.channels.clone(), favorites.starred.clone()), (vec!["forsen".to_owned(), "lirik".to_owned()], vec!["lirik".to_owned()]));
+        assert_eq!(
+            (favorites.channels.clone(), favorites.starred.clone()),
+            (
+                vec!["forsen".to_owned(), "lirik".to_owned()],
+                vec!["lirik".to_owned()]
+            )
+        );
 
         let scratch = Scratch::new("favorites");
         let config = ConfigDir::at(scratch.get());
-        config.save_favorites(&favorites).expect("the directory is made");
+        config
+            .save_favorites(&favorites)
+            .expect("the directory is made");
         assert_eq!(config.load_favorites(), (favorites, None));
     }
 
@@ -409,7 +432,10 @@ mod tests {
         // The background colour went with the WebKit view (D7).
         config.save_favorites(&favorites).unwrap();
         let text = scratch.text(FAVORITES_FILE);
-        assert_eq!(text, "channels = [\"forsen\", \"xqc\"]\nstarred = [\"xqc\"]\n");
+        assert_eq!(
+            text,
+            "channels = [\"forsen\", \"xqc\"]\nstarred = [\"xqc\"]\n"
+        );
     }
 
     #[test]
@@ -421,8 +447,15 @@ mod tests {
         let (favorites, problem) = config.load_favorites();
         assert_eq!(favorites, Favorites::default());
         let problem = problem.expect("the user hears about it");
-        assert!(problem.starts_with("favorites.toml could not be read ("), "{problem}");
-        assert!(problem.ends_with("It was moved to favorites.toml.bak and this run starts from defaults."), "{problem}");
+        assert!(
+            problem.starts_with("favorites.toml could not be read ("),
+            "{problem}"
+        );
+        assert!(
+            problem
+                .ends_with("It was moved to favorites.toml.bak and this run starts from defaults."),
+            "{problem}"
+        );
         assert_eq!(scratch.text("favorites.toml.bak"), broken);
         assert!(!scratch.get().join(FAVORITES_FILE).exists());
 
@@ -455,7 +488,10 @@ mod tests {
         let (empty, problem) = config.load_favorites();
         assert_eq!(empty, Favorites::default());
         let problem = problem.unwrap();
-        assert!(problem.contains("could not be read") && problem.contains("not be moved aside"), "{problem}");
+        assert!(
+            problem.contains("could not be read") && problem.contains("not be moved aside"),
+            "{problem}"
+        );
         assert_eq!(scratch.text(FAVORITES_FILE), "channels = [\n");
         assert!(config.save_favorites(&favorites).is_err());
         assert_eq!(scratch.text(FAVORITES_FILE), "channels = [\n");
@@ -487,7 +523,10 @@ mod tests {
         upper.message_cap = usize::MAX;
         upper.active = Some(" XQC ".to_owned());
         let upper = upper.clamped();
-        assert_eq!((upper.emote_size, upper.font_scale, upper.message_cap), (128, 1.0, 50_000));
+        assert_eq!(
+            (upper.emote_size, upper.font_scale, upper.message_cap),
+            (128, 1.0, 50_000)
+        );
         assert_eq!(upper.active.as_deref(), Some("xqc"));
 
         config.save_settings(&upper).unwrap();
