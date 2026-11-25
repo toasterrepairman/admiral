@@ -1,0 +1,40 @@
+# IRC lines in the shape Twitch's chat server sends them to an anonymous viewer.
+# ADMIRAL_REPLAY=<this file> plays them in place of a connection, and the tests of
+# `connection.rs` feed the same lines to the session. A line that starts with `#` is a
+# comment. Only the lines of channels that are joined are played.
+#
+# Written by hand with the help of a short script that counts the characters the
+# `emotes` tag refers to; keep the emote ranges right when editing a text.
+:tmi.twitch.tv CAP * ACK :twitch.tv/tags twitch.tv/commands
+:tmi.twitch.tv 001 justinfan51831 :Welcome, GLHF!
+@badge-info=;badges=;color=;display-name=justinfan51831;emote-sets=0;user-id=0;user-type= :tmi.twitch.tv GLOBALUSERSTATE
+:justinfan51831!justinfan51831@justinfan51831.tmi.twitch.tv JOIN #forsen
+@emote-only=0;followers-only=-1;r9k=0;room-id=22464610;slow=0;subs-only=0 :tmi.twitch.tv ROOMSTATE #forsen
+:justinfan51831!justinfan51831@justinfan51831.tmi.twitch.tv JOIN #xqcow
+@emote-only=0;followers-only=0;r9k=0;room-id=71092938;slow=5;subs-only=0 :tmi.twitch.tv ROOMSTATE #xqcow
+@badge-info=;badges=broadcaster/1,partner/1;color=#FF0000;display-name=Forsen;emotes=46749:22-25/425618:48-50;first-msg=0;id=f-1;tmi-sent-ts=1763990416000;turbo=0;room-id=22464610;user-id=22464610;user-type= :forsen!forsen@forsen.tmi.twitch.tv PRIVMSG #forsen :welcome to the stream KEKW, today we do nothing LUL
+@badge-info=subscriber/8;badges=subscriber/6,premium/1;color=#1E90FF;display-name=Someone;emotes=46749:15-18/425618:66-68;first-msg=0;id=f-2;tmi-sent-ts=1763990418000;turbo=0;room-id=22464610;user-id=1;user-type= :someone!someone@someone.tmi.twitch.tv PRIVMSG #forsen :hello everyone KEKW, check https://example.com/watch?v=1 and see (LUL)
+@badge-info=;badges=moderator/1;color=#2E8B57;display-name=ModBot;emotes=;first-msg=0;id=f-3;tmi-sent-ts=1763990420000;turbo=0;room-id=22464610;user-id=2;user-type= :modbot!modbot@modbot.tmi.twitch.tv PRIVMSG #forsen :ACTION is checking the chat
+@badge-info=;badges=vip/1;color=;display-name=NewViewer;emotes=;first-msg=1;id=f-4;tmi-sent-ts=1763990422000;turbo=0;room-id=22464610;user-id=3;user-type=;bits=100;reply-parent-display-name=Forsen;reply-parent-msg-body=welcome\sto\sthe\sstream\sKEKW,\stoday\swe\sdo\snothing\sLUL;reply-parent-msg-id=f-1;reply-parent-user-id=22464610;reply-parent-user-login=forsen :newviewer!newviewer@newviewer.tmi.twitch.tv PRIVMSG #forsen :@Forsen first time here, cheer100 hello
+@badge-info=;badges=bits/1000;color=#DAA520;display-name=Cheerer;emotes=25:30-34;first-msg=0;id=f-5;tmi-sent-ts=1763990424000;turbo=0;room-id=22464610;user-id=4;user-type=;bits=50 :cheerer!cheerer@cheerer.tmi.twitch.tv PRIVMSG #forsen :take my bits BibleThump50 and Kappa
+@badge-info=;badges=hypesquad/2;color=#FF7F50;display-name=Rtl;emotes=;first-msg=0;id=f-6;tmi-sent-ts=1763990426000;turbo=0;room-id=22464610;user-id=5;user-type= :rtl!rtl@rtl.tmi.twitch.tv PRIVMSG #forsen :مرحبا بالعالم this is Arabic
+@badge-info=subscriber/30;badges=subscriber/24,sub-gifter/1,bits/10000;color=#9ACD32;display-name=Giver;emotes=305954156:200-207;first-msg=0;id=f-7;tmi-sent-ts=1763990428000;turbo=0;room-id=22464610;user-id=6;user-type= :giver!giver@giver.tmi.twitch.tv PRIVMSG #forsen :a very long message to see the row wrap across more than one line of the window, with a link in the middle https://blog.example.org/a/long/path/to/some/article?utm_source=chat and an emote at the end PogChamp
+:someone!someone@someone.tmi.twitch.tv JOIN #forsen
+:someone!someone@someone.tmi.twitch.tv PART #forsen
+@badge-info=;badges=;color=#FF69B4;display-name=Fan;emotes=;id=n-resub;login=fan;mod=0;msg-id=resub;room-id=22464610;subscriber=0;system-msg=fan\ssubscribed\swith\sTier\s1.\sThey've\ssubscribed\sfor\s8\smonths!;tmi-sent-ts=1763990434000;turbo=0;user-id=7;user-type=;msg-param-cumulative-months=8;msg-param-months=0;msg-param-multimonth-duration=0;msg-param-multimonth-gifting-months=0;msg-param-should-share-streak=0;msg-param-streak-months=0;msg-param-sub-plan-name=Channel\sSub;msg-param-sub-plan=1000;msg-param-was-gifted=false :tmi.twitch.tv USERNOTICE #forsen :thanks for the content Kappa
+@badge-info=;badges=;color=;display-name=Giver;emotes=;id=n-subgift;login=giver;mod=0;msg-id=subgift;room-id=22464610;subscriber=0;system-msg=Giver\sgifted\sa\sTier\s1\ssub\sto\sFriend!;tmi-sent-ts=1763990436000;turbo=0;user-id=6;user-type=;msg-param-gift-months=1;msg-param-months=1;msg-param-recipient-display-name=Friend;msg-param-recipient-id=9;msg-param-recipient-user-name=friend;msg-param-sub-plan-name=Channel\sSub;msg-param-sub-plan=1000 :tmi.twitch.tv USERNOTICE #forsen
+@badge-info=;badges=;color=;display-name=AnAnonymousGifter;emotes=;id=n-anonsubmysterygift;login=ananonymousgifter;mod=0;msg-id=anonsubmysterygift;room-id=22464610;subscriber=0;system-msg=An\sanonymous\suser\sis\sgifting\s10\sTier\s1\ssubs\sto\sForsen's\scommunity!;tmi-sent-ts=1763990438000;turbo=0;user-id=274598607;user-type=;msg-param-mass-gift-count=10;msg-param-sender-count=120;msg-param-sub-plan-name=Channel\sSub;msg-param-sub-plan=1000 :tmi.twitch.tv USERNOTICE #forsen
+@badge-info=;badges=;color=;display-name=xqcow;emotes=;id=n-raid;login=xqcow;mod=0;msg-id=raid;room-id=22464610;subscriber=0;system-msg=12\sraiders\sfrom\sxqcow\shave\sjoined!;tmi-sent-ts=1763990440000;turbo=0;user-id=71092938;user-type=;msg-param-profileImageURL=https://example.com/xqcow.png;msg-param-viewerCount=12 :tmi.twitch.tv USERNOTICE #forsen
+@badge-info=;badges=broadcaster/1;color=#FF0000;display-name=Forsen;emotes=;id=n-announcement;login=forsen;mod=0;msg-id=announcement;room-id=22464610;subscriber=0;system-msg=;tmi-sent-ts=1763990442000;turbo=0;user-id=22464610;user-type=;msg-param-color=PRIMARY :tmi.twitch.tv USERNOTICE #forsen :Big news tonight: the stream is on.
+@badge-info=;badges=broadcaster/1;color=#0000FF;display-name=xqcow;emotes=;id=n-announcement;login=xqcow;mod=0;msg-id=announcement;room-id=71092938;subscriber=0;system-msg=;tmi-sent-ts=1763990444000;turbo=0;user-id=71092938;user-type=;msg-param-color=BLUE :tmi.twitch.tv USERNOTICE #xqcow :juice
+@badge-info=;badges=;color=#FF4500;display-name=DeletedLater;emotes=;first-msg=0;id=f-8;tmi-sent-ts=1763990446000;turbo=0;room-id=22464610;user-id=8;user-type= :deletedlater!deletedlater@deletedlater.tmi.twitch.tv PRIVMSG #forsen :this message will be deleted
+@login=deletedlater;room-id=22464610;target-msg-id=f-8;tmi-sent-ts=1763990448000 :tmi.twitch.tv CLEARMSG #forsen :this message will be deleted
+@badge-info=;badges=;color=;display-name=TimedOut;emotes=;first-msg=0;id=f-9;tmi-sent-ts=1763990452000;turbo=0;room-id=22464610;user-id=10;user-type= :timedout!timedout@timedout.tmi.twitch.tv PRIVMSG #forsen :spam
+@target-user-id=10;room-id=22464610;tmi-sent-ts=1763990454000;ban-duration=10 :tmi.twitch.tv CLEARCHAT #forsen :timedout
+@target-user-id=11;room-id=22464610;tmi-sent-ts=1763990456000 :tmi.twitch.tv CLEARCHAT #forsen :banneduser
+@room-id=22464610;tmi-sent-ts=1763990458000 :tmi.twitch.tv CLEARCHAT #forsen
+@msg-id=slow_on :tmi.twitch.tv NOTICE #forsen :This room is now in slow mode. You may send messages every 10 seconds.
+@emote-only=0;followers-only=-1;r9k=0;room-id=22464610;slow=10;subs-only=0 :tmi.twitch.tv ROOMSTATE #forsen
+@badge-info=;badges=;color=#00FF7F;display-name=Chatter;emotes=46749:0-3,5-8,10-13;first-msg=0;id=f-10;tmi-sent-ts=1763990464000;turbo=0;room-id=71092938;user-id=12;user-type= :chatter!chatter@chatter.tmi.twitch.tv PRIVMSG #xqcow :KEKW KEKW KEKW
+PING :tmi.twitch.tv
+:tmi.twitch.tv PONG tmi.twitch.tv :tmi.twitch.tv
