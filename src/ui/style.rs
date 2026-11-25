@@ -14,6 +14,12 @@ thread_local! {
 /// The parts of the chat list that never change. A row is a `chat-row` widget with
 /// `message`, `announcement` (+ its colour) or `note` (+ its kind) as classes.
 const BASE_CSS: &str = "
+/* The list keeps the last card off the window's edge: together with the
+   card's own 4px margin below it, the bottom matches the 10px of the sides. */
+.chat-list {
+  padding-bottom: 6px;
+}
+
 /* Every message its own container, so the flow reads like chat. A row lives
    inside the list's item wrappers, so these match by the row's css name. */
 chat-row {

@@ -545,6 +545,17 @@ All of this arrives as parsed types from `twitch-irc` and is dropped today by th
 
 ---
 
+## 14. Fourth bugfix pass (2026-11-25 live feedback, round four)
+
+- [x] **The bottom of the list keeps the same air as the sides.** The cards
+  carry `margin: 4px 10px`, so the sides showed 10px of gap but the bottom
+  only the 4px under a card — at scroll's end the last card all but touched
+  the window's edge. The list pads itself by 6px now, and 6 + 4 makes the
+  same 10px below as beside (measured 12px rendered on both edges of the
+  harness shot, the extra 2px being the card's shadow).
+
+---
+
 ## Open decisions
 
 | # | Decision | Recommendation |
