@@ -558,15 +558,43 @@ All of this arrives as parsed types from `twitch-irc` and is dropped today by th
 
 ## 15. Fifth bugfix pass (2026-11-25 live feedback, round five)
 
-- [x] **The `@` keeps its top even where the rasterizer disagrees with the
-  measurements.** Rendering the user's own fonts in the harness (Adwaita
-  Sans, Inter) shows the measured overshoot as zero — the ink sits three
-  pixels below the logical line top — yet the user still saw the glyph
-  shaved: a font rasterizer rounds glyph bitmaps and the font's ascent
-  independently, so on its hinting setup the drawn ink lands above the
-  measured line top by a pixel or two, varying with the machine. The row
-  keeps a constant 2px in reserve above every line now, before whatever the
-  ink measurement asks for, so both classes of overshoot have room.
+- [x] **The `@` keeps a constant 2px over its line, whatever the measurement
+  says.** The row reserves 2px above every line before the ink measurement of
+  section 13 adds what tall glyphs ask for. It was meant for a cut the harness
+  could not show; what that cut really was is in section 16, and the reserve
+  stays as cheap insurance.
+
+---
+
+## 16. Sixth bugfix pass (2026-11-25 live feedback, round six)
+
+- [x] **Noto Sans comes along, in the dev shell and in the package.** The
+  desktop's interface font is set to Noto Sans 10, but nothing on the system
+  carries that family, so fontconfig substitutes DejaVu Sans without a word —
+  and the harness had been rendering in other fonts again (Adwaita Sans 11,
+  Inter 11), none of them the reader's. The flake adds `pkgs.noto-fonts`: among
+  a dev shell's `packages`, and on the package's data path through
+  `gappsWrapperArgs` (the hook finds GIO modules and a package's own `share`,
+  not fonts). With the font in place the reader confirms the `@` is whole.
+  It is the whole Noto set (229 files, 50 MB, +49 MB in the closure), because
+  the binary cache serves that as is and a trimmed one has to be built from
+  the upstream source.
+- [x] **What the cutoff was — and what it was not.** Section 15 guessed: the
+  fonts it named were never the reader's, and at true scale the harness
+  cannot show the cut with either font. A reply row in Noto Sans 10 and in
+  DejaVu Sans 10 (slight hinting, as the desktop asks) draws its `@` pixel
+  for pixel as a plain `GtkLabel` does, whole. DejaVu's `@` rises to 3px
+  under its line top where Noto's keeps 4.7px: the one difference that
+  tracks what the reader saw — cut in DejaVu, whole in Noto, and whole in a
+  line an emote made taller. What shaved DejaVu's `@` in the live session,
+  whose renderers the Xvfb harness cannot bring up (no EGL there), was not
+  reproduced.
+- [x] **A capture is taken at the frame's own size.** A `WidgetPaintable`
+  hands out the frame the widget last recorded (a window's includes its 5px
+  shadow margin) and scales it to whatever size it is asked for. Asked for
+  the window's own content size, it shrank the picture by 1.4%, and text
+  rasterized under a scale loses the top of an `@` exactly as the screenshots
+  did — a cut that existed only in the capture, and cost most of this round.
 
 ---
 

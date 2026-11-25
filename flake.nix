@@ -35,6 +35,14 @@
         libadwaita
         pango
       ];
+
+      # The font the chat is read in: Noto Sans, which the desktop's interface
+      # font is set to and not every system carries. Without it fontconfig
+      # substitutes DejaVu Sans without a word, with which the top of an `@`
+      # came out cut off (TODO.md, 16). The whole Noto set is taken because
+      # the binary cache serves it as is; a trimmed one has to be built from
+      # the upstream source.
+      font = pkgs.noto-fonts;
     in {
       packages.default = rustPlatform.buildRustPackage {
         pname = "admiral";
@@ -47,6 +55,12 @@
           wrapGAppsHook4
         ];
         buildInputs = libraries;
+
+        # The wrapper adds what the app looks up at run time; a font is
+        # looked up through the data directories, where fontconfig finds it.
+        preFixup = ''
+          gappsWrapperArgs+=(--prefix XDG_DATA_DIRS : ${font}/share)
+        '';
 
         # The suite's display tests need a running display server, which the
         # build sandbox has not; they run against Xvfb outside of the build.
@@ -67,7 +81,8 @@
       };
 
       devShells.default = pkgs.mkShell {
-        packages = [rust] ++ (with pkgs; [pkg-config]) ++ libraries;
+        # A shell's packages are found by their data directories too.
+        packages = [rust] ++ (with pkgs; [pkg-config]) ++ libraries ++ [font];
       };
     });
 }
