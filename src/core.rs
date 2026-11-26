@@ -747,7 +747,7 @@ impl AppCore {
         }
     }
 
-    fn images(&self) -> &ImageStore {
+    pub(crate) fn images(&self) -> &ImageStore {
         self.imp().images.get().expect("the store is made in `new`")
     }
 

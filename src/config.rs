@@ -144,7 +144,7 @@ impl Default for Settings {
             show_timestamps: true,
             clock_24h: false,
             animations: true,
-            message_cap: 1000,
+            message_cap: 500,
             show_badges: true,
             show_sub_notices: true,
             show_raids: true,

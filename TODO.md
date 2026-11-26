@@ -598,6 +598,30 @@ All of this arrives as parsed types from `twitch-irc` and is dropped today by th
 
 ---
 
+## 17. Seventh pass: memory (2026-11-25 live feedback, round seven)
+
+- [x] **The culling limit exists already; the default is 500 now.** The reader
+  asked for a configurable cap of 500 messages per channel; the app has had
+  one all along — `message_cap` in the settings ("Messages kept", 50 to
+  50 000), default 1000, applied live (`LineModel::set_cap`). The cap is taken
+  off the front in batches, the one change a `ListView` takes without moving
+  what is on show, so culling is never seen (a display test of it passes).
+  The default is lowered to 500 as asked.
+- [x] **A probe shows the bounded parts holding.** The scratch probe (kept at
+  `/tmp/opencode/admiral-audit/scratch_memory.rs`) fed one
+  channel 2500 text messages and then 500 distinct emote files of 1.5 MB
+  decoded each — 750 MB through a 96 MB budget. Resident memory settles at
+  169 MB (window up) + 60 MB (the culled model and the list) + the 96 MB
+  budget with 6 on-screen emotes pinned past it: ~355 MB, flat while the
+  emotes keep coming. So a 3-hour session at 1.4 GB is not message
+  retention; what the harness cannot reproduce is what to look at next:
+  real animated emote files are bigger (the decoder accepts up to 32 Mpx —
+  128 MB of RGBA — per file, and everything on show is pinned past the
+  budget), the renderer's texture cache under a real GPU, and allocator
+  retention after hours of churn.
+
+---
+
 ## Open decisions
 
 | # | Decision | Recommendation |
