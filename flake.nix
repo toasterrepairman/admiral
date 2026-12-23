@@ -58,8 +58,13 @@
 
         # The wrapper adds what the app looks up at run time; a font is
         # looked up through the data directories, where fontconfig finds it.
+        # The GL renderer is the default rather than Vulkan: with a full
+        # VRAM budget the Vulkan path loses its device and then trips a
+        # busy-present assert on the way down, where GL degrades to dropped
+        # frames instead of an abort.
         preFixup = ''
           gappsWrapperArgs+=(--prefix XDG_DATA_DIRS : ${font}/share)
+          gappsWrapperArgs+=(--prefix GSK_RENDERER : gl)
         '';
 
         # The suite's display tests need a running display server, which the
@@ -68,7 +73,7 @@
 
         postInstall = ''
           install -Dm644 resources/com.toasterrepair.Admiral.desktop -t $out/share/applications
-          install -Dm644 resources/icon-admiral.png $out/share/icons/hicolor/1080x1080/apps/com.toasterrepair.Admiral.png
+          install -Dm644 resources/icon-admiral.png $out/share/icons/hicolor/512x512/apps/com.toasterrepair.Admiral.png
         '';
 
         meta = with pkgs.lib; {

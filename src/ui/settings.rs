@@ -229,11 +229,11 @@ pub fn shortcuts() -> adw::PreferencesDialog {
 pub fn about() -> adw::AboutDialog {
     let dialog = adw::AboutDialog::new();
     dialog.set_application_name("Admiral");
-    dialog.set_developer_name("Joel B.");
+    dialog.set_developer_name("toasterrepairman");
     dialog.set_version(env!("CARGO_PKG_VERSION"));
     dialog.set_comments("A read-only Twitch chat viewer for GNOME");
     dialog.set_license_type(gtk::License::Gpl30);
     dialog.set_issue_url("https://github.com/toasterrepairman/admiral/issues");
-    dialog.set_website("https://github.com/toasterrepairman/admiral");
+    dialog.set_website("https://github.com/toasterrepairman");
     dialog
 }
