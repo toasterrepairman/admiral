@@ -296,6 +296,10 @@ glib::wrapper! {
 pub struct Imp {
     data: RefCell<Data>,
     deleted: Cell<bool>,
+    /// Whether the message takes the darker of the two tints the Classic and
+    /// Compact styles alternate. The model says so; only a moderator taking a
+    /// message out of the middle makes it say so again.
+    shaded: Cell<bool>,
     /// What the row shows, built by the core the first time a row asks for it and
     /// again whenever what it depends on changes (`generation`).
     cached: RefCell<Option<(u64, Rc<Bodies>)>>,
@@ -306,6 +310,7 @@ impl Default for Imp {
         Imp {
             data: RefCell::new(Data::note(Note::Notice, String::new())),
             deleted: Cell::new(false),
+            shaded: Cell::new(false),
             cached: RefCell::new(None),
         }
     }
@@ -327,6 +332,11 @@ impl ObjectImpl for Imp {
                     .blurb("A moderator deleted the message; it stays, marked as deleted.")
                     .read_only()
                     .build(),
+                glib::ParamSpecBoolean::builder("shaded")
+                    .nick("Shaded")
+                    .blurb("The message takes the darker of the two tints the Classic and Compact styles alternate.")
+                    .read_only()
+                    .build(),
             ]
         })
     }
@@ -334,6 +344,7 @@ impl ObjectImpl for Imp {
     fn property(&self, _id: usize, pspec: &glib::ParamSpec) -> glib::Value {
         match pspec.name() {
             "deleted" => self.deleted.get().to_value(),
+            "shaded" => self.shaded.get().to_value(),
             _ => unimplemented!("property {}", pspec.name()),
         }
     }
@@ -371,6 +382,22 @@ impl Line {
     pub(crate) fn set_deleted(&self, deleted: bool) {
         if self.imp().deleted.replace(deleted) != deleted {
             self.notify("deleted");
+        }
+    }
+
+    /// Whether the message takes the darker of the two tints the Classic and
+    /// Compact styles alternate. It is the message's, not its row's: given as
+    /// the message arrives, so it stays put while messages leave at the front
+    /// and rows are reused for others.
+    pub fn is_shaded(&self) -> bool {
+        self.imp().shaded.get()
+    }
+
+    /// Gives the message the other tint (or the same one again); a row that
+    /// shows it is told.
+    pub(crate) fn set_shaded(&self, shaded: bool) {
+        if self.imp().shaded.replace(shaded) != shaded {
+            self.notify("shaded");
         }
     }
 

@@ -20,6 +20,9 @@ pub const SETTINGS_FILE: &str = "settings.toml";
 const FONT_SCALE: (f64, f64) = (0.5, 3.0);
 const EMOTE_SIZE: (i32, i32) = (8, 128);
 const MESSAGE_CAP: (usize, usize) = (50, 50_000);
+/// How dark the alternating rows of the Classic and Compact styles are, in
+/// percent of the theme's text colour.
+const ROW_DARKENING: (u32, u32) = (0, 50);
 
 // ---- Favourites ------------------------------------------------------------------------
 
@@ -106,12 +109,79 @@ pub(crate) fn login(channel: &str) -> String {
 
 // ---- Settings --------------------------------------------------------------------------
 
+/// How the chat list lays a message out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageStyle {
+    /// The same lines, edge to edge, and every second row tinted.
+    Classic,
+    /// Classic without the time, the name in front of the message on its line.
+    Compact,
+    /// A bubble per message, under a line with the badges, the name and the time.
+    /// A file that names a style this version does not know asks for it, so it
+    /// stays last: the one serde falls back on has to be.
+    #[default]
+    #[serde(other)]
+    Modern,
+}
+
+impl MessageStyle {
+    /// The styles in the order the settings dialog lists them.
+    pub const ALL: [MessageStyle; 3] = [
+        MessageStyle::Modern,
+        MessageStyle::Classic,
+        MessageStyle::Compact,
+    ];
+
+    /// Its name in the settings dialog.
+    pub fn label(self) -> &'static str {
+        match self {
+            MessageStyle::Modern => "Modern",
+            MessageStyle::Classic => "Classic",
+            MessageStyle::Compact => "Compact",
+        }
+    }
+
+    /// What the settings dialog says of it.
+    pub fn description(self) -> &'static str {
+        match self {
+            MessageStyle::Modern => "A bubble per message, under its badges, name and time",
+            MessageStyle::Classic => "Edge to edge, every second row tinted, with the time",
+            MessageStyle::Compact => "As Classic, without the time: the name starts the message",
+        }
+    }
+
+    /// The class a row and the chat list carry in this style, for the style sheet.
+    pub fn class(self) -> &'static str {
+        match self {
+            MessageStyle::Modern => "modern",
+            MessageStyle::Classic => "classic",
+            MessageStyle::Compact => "compact",
+        }
+    }
+
+    /// Whether every second row is tinted: the row darkening is for these.
+    pub fn alternates(self) -> bool {
+        !matches!(self, MessageStyle::Modern)
+    }
+
+    /// Whether the name stands in front of the message instead of over it, on
+    /// a line of its own with the time.
+    pub fn inline(self) -> bool {
+        matches!(self, MessageStyle::Compact)
+    }
+}
+
 /// Everything the settings dialog edits, plus the channels of the last run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Text size as a factor of the system font size.
     pub font_scale: f64,
+    /// How the chat list lays a message out.
+    pub message_style: MessageStyle,
+    /// How dark the tinted rows are, in percent: the other rows half of it.
+    pub row_darkening: u32,
     /// Height of an emote, in logical px.
     pub emote_size: i32,
     pub show_timestamps: bool,
@@ -140,6 +210,8 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             font_scale: 1.0,
+            message_style: MessageStyle::Modern,
+            row_darkening: 10,
             emote_size: 28,
             show_timestamps: true,
             clock_24h: false,
@@ -167,6 +239,7 @@ impl Settings {
         };
         self.emote_size = self.emote_size.clamp(EMOTE_SIZE.0, EMOTE_SIZE.1);
         self.message_cap = self.message_cap.clamp(MESSAGE_CAP.0, MESSAGE_CAP.1);
+        self.row_darkening = self.row_darkening.clamp(ROW_DARKENING.0, ROW_DARKENING.1);
         let mut session = Vec::new();
         for channel in self.session.drain(..) {
             let channel = login(&channel);
@@ -533,5 +606,53 @@ mod tests {
         assert_eq!(config.load_settings(), (upper, None));
         // Nothing is left over from the write.
         assert_eq!(fs::read_dir(scratch.get()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn the_message_style_is_kept_by_name() {
+        let scratch = Scratch::new("style");
+        let config = ConfigDir::at(scratch.get());
+        fs::write(
+            scratch.get().join(SETTINGS_FILE),
+            "message_style = \"compact\"\nrow_darkening = 90\n",
+        )
+        .unwrap();
+        let (settings, problem) = config.load_settings();
+        assert_eq!(problem, None);
+        assert_eq!(settings.message_style, MessageStyle::Compact);
+        assert_eq!(settings.row_darkening, 50);
+        assert!(
+            settings.show_timestamps,
+            "the rest is still the default; the style decides alone"
+        );
+
+        // Written back in the words the dialog shows, and read the same.
+        config.save_settings(&settings).unwrap();
+        let text = scratch.text(SETTINGS_FILE);
+        assert!(text.contains("message_style = \"compact\"\n"), "{text}");
+        assert!(text.contains("row_darkening = 50\n"), "{text}");
+        assert_eq!(config.load_settings(), (settings, None));
+
+        // What only a later version knows is not a broken file: it is Modern.
+        fs::write(
+            scratch.get().join(SETTINGS_FILE),
+            "message_style = \"neon\"\nrow_darkening = 3\n",
+        )
+        .unwrap();
+        let (settings, problem) = config.load_settings();
+        assert_eq!(problem, None);
+        assert_eq!(settings.message_style, MessageStyle::Modern);
+        assert_eq!(settings.row_darkening, 3);
+        assert_eq!(
+            MessageStyle::ALL.map(MessageStyle::label),
+            ["Modern", "Classic", "Compact"]
+        );
+        assert_eq!(
+            MessageStyle::ALL.map(MessageStyle::class),
+            ["modern", "classic", "compact"]
+        );
+        assert!(MessageStyle::Classic.alternates() && !MessageStyle::Classic.inline());
+        assert!(MessageStyle::Compact.alternates() && MessageStyle::Compact.inline());
+        assert!(!MessageStyle::Modern.alternates() && !MessageStyle::Modern.inline());
     }
 }

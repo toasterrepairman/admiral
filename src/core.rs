@@ -638,12 +638,16 @@ impl AppCore {
         }
         let imp = self.imp();
         let map = self.emote_map(channel);
+        let settings = imp.settings.borrow();
         let parts = Parts {
             emotes: map.as_deref(),
             images: self.images(),
             options: self.image_options(),
             dark: imp.dark.get(),
+            // The Compact style starts the message with the name.
+            inline_name: settings.message_style.inline(),
         };
+        drop(settings);
         let bodies = Rc::new(build(&line.data(), &parts));
         line.cache(generation, Rc::clone(&bodies));
         bodies
@@ -892,6 +896,7 @@ fn row_setting_changed(before: &Settings, after: &Settings) -> bool {
         || before.show_timestamps != after.show_timestamps
         || before.clock_24h != after.clock_24h
         || before.show_badges != after.show_badges
+        || before.message_style != after.message_style
 }
 
 #[cfg(test)]
@@ -1020,6 +1025,30 @@ mod tests {
             // Out of range: clamped to what the dialog allows.
             core.update_settings(|settings| settings.font_scale = 99.0);
             assert_eq!((rebinds.get(), core.settings().font_scale), (2, 3.0));
+            // The style a row lays out in is one it shows. How dark the
+            // alternating rows are is the style sheet's, which hears of it too.
+            core.update_settings(|settings| {
+                settings.message_style = crate::config::MessageStyle::Compact
+            });
+            assert_eq!(
+                (rebinds.get(), core.settings().message_style),
+                (3, crate::config::MessageStyle::Compact)
+            );
+            core.update_settings(|settings| settings.row_darkening = 30);
+            assert_eq!((rebinds.get(), core.settings().row_darkening), (3, 30));
+            core.update_settings(|settings| settings.row_darkening = 90);
+            assert_eq!(core.settings().row_darkening, 50);
+
+            // What a row shows follows the style: Compact starts the message
+            // with the name, Classic does not.
+            connected(&core, "forsen");
+            hears(&core, &[&privmsg("forsen", "m1", "ann", "hello")]);
+            let line = core.model("forsen").line(0).expect("the message");
+            assert_eq!(core.bodies("forsen", &line).text.text, "ann: hello");
+            core.update_settings(|settings| {
+                settings.message_style = crate::config::MessageStyle::Classic
+            });
+            assert_eq!(core.bodies("forsen", &line).text.text, "hello");
             core.shutdown();
         });
     }

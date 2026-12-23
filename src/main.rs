@@ -43,6 +43,7 @@ fn activate(app: &adw::Application) {
     let display = gdk::Display::default().expect("a display is needed");
     style::init(&display);
     style::set_text_scale(core.settings().font_scale);
+    style::set_row_darkening(core.settings().row_darkening);
     let manager = adw::StyleManager::for_display(&display);
     core.set_dark(manager.is_dark());
     manager.connect_dark_notify(clone!(

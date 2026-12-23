@@ -2,6 +2,11 @@
 //! name, then the text. A notice shows the system text in the header instead and
 //! whatever the user sent under it. A list item shows one `Line` through a row
 //! and binds it again whenever the core says what a row shows may have changed.
+//!
+//! The message style (`Settings::message_style`) is a class of the row, for the
+//! style sheet, and decides what stands where: in Compact a message has no time
+//! and no name of its own, and its body stands in the header, after the badges,
+//! starting with the name.
 
 use std::cell::{OnceCell, RefCell};
 
@@ -34,6 +39,7 @@ pub struct RowImp {
     line: RefCell<Option<Line>>,
     /// The handlers of the bound line; undone on unbind.
     handlers: RefCell<Vec<(glib::Object, glib::SignalHandlerId)>>,
+    header: OnceCell<gtk::Box>,
     time: OnceCell<gtk::Label>,
     chips: OnceCell<gtk::Box>,
     name: OnceCell<gtk::Label>,
@@ -105,6 +111,7 @@ impl ObjectImpl for RowImp {
         obj.append(&reply);
         obj.append(&body);
 
+        self.header.set(header).expect("set once");
         self.time.set(time).expect("set once");
         self.chips.set(chips).expect("set once");
         self.name.set(name).expect("set once");
@@ -174,17 +181,28 @@ impl Row {
             return;
         };
         let settings = core.settings();
+        let style = settings.message_style;
         let data = Data::clone(&line.data());
         *imp.channel.borrow_mut() = Some(channel.to_owned());
         *imp.line.borrow_mut() = Some(line.clone());
         let bodies = core.bodies(channel, line);
 
         let mut classes = data.styles();
+        classes.push(style.class());
+        // Classic and Compact tint every second message: which of the two
+        // tints is the message's own.
+        if line.is_shaded() {
+            classes.push("shaded");
+        }
         let mut marks: Vec<Mark> = Vec::new();
         let mut shown_name = false;
+        // A message of a chatter stands on one line in Compact: badges, then
+        // the body, which starts with the name. A notice keeps its lines.
+        let inline = style.inline();
+        let one_line = inline && matches!(data.kind, Kind::Chat(_) | Kind::Announcement { .. });
         match &data.kind {
             Kind::Chat(chat) | Kind::Announcement { chat, .. } => {
-                shown_name = !chat.action;
+                shown_name = !chat.action && !inline;
                 if chat.action {
                     classes.push("action");
                 }
@@ -241,7 +259,9 @@ impl Row {
             });
         }
         imp.name.built().set_visible(shown_name);
-        imp.time.built().set_visible(settings.show_timestamps);
+        // Compact has no time; the setting is the other styles'.
+        let shown_time = settings.show_timestamps && !inline;
+        imp.time.built().set_visible(shown_time);
         let clock = if settings.clock_24h {
             "%H:%M"
         } else {
@@ -255,6 +275,7 @@ impl Row {
             .set_tooltip_text(Some(&data.at.format("%A %e %B %Y, %H:%M").to_string()));
         self.set_marks(&marks);
         self.set_css_classes(&classes);
+        self.place_body(one_line);
         imp.body.built().set_content(&bodies.text);
         imp.body.built().set_visible(!bodies.text.text.is_empty());
         if self.is_mapped() {
@@ -264,6 +285,13 @@ impl Row {
         let this = self.clone();
         let handler = line.connect_notify_local(Some("deleted"), move |line, _| {
             this.deleted(line.is_deleted());
+        });
+        imp.handlers
+            .borrow_mut()
+            .push((line.upcast_ref::<glib::Object>().clone(), handler));
+        let this = self.clone();
+        let handler = line.connect_notify_local(Some("shaded"), move |line, _| {
+            this.shaded(line.is_shaded());
         });
         imp.handlers
             .borrow_mut()
@@ -288,6 +316,54 @@ impl Row {
         self.set_css_classes(&[]);
     }
 
+    /// Puts the body where its line is: under the header with the name, or in
+    /// the header after the badges, taking the rest of the line. What a message
+    /// replies to goes over the message either way: its line is put in its
+    /// place first, since the body is put after it. A row that showed Compact
+    /// has that line first, and the body would come in over the header else;
+    /// so the body is asked its place, not only its parent, and moved when
+    /// either is off.
+    fn place_body(&self, inline: bool) {
+        let imp = self.imp();
+        let body = imp.body.built();
+        let header = imp.header.built();
+        // The line about a reply: under the header with the name, or first
+        // where the header holds the message. A box only takes a child that
+        // has no parent yet, so it leaves it first.
+        let reply = imp.reply.built();
+        let after: Option<&gtk::Widget> = if inline {
+            None
+        } else {
+            Some(header.upcast_ref())
+        };
+        if reply.prev_sibling().as_ref() != after {
+            reply.unparent();
+            self.insert_child_after(reply, after);
+        }
+        let (parent, sibling): (&gtk::Box, &gtk::Widget) = if inline {
+            (header, imp.chips.built().upcast_ref())
+        } else {
+            (self.upcast_ref(), reply.upcast_ref())
+        };
+        if body.parent().as_ref() != Some(parent.upcast_ref())
+            || body.prev_sibling().as_ref() != Some(sibling)
+        {
+            if let Some(parent) = body.parent().and_downcast::<gtk::Box>() {
+                parent.remove(body);
+            }
+            parent.insert_child_after(body, Some(sibling));
+            // In the header the body takes what the badges leave, on the
+            // badges' line; under it, it has the row's width and GTK's default
+            // alignment, as the body's measuring needs.
+            body.set_hexpand(inline);
+            body.set_valign(if inline {
+                gtk::Align::Baseline
+            } else {
+                gtk::Align::Fill
+            });
+        }
+    }
+
     /// Binds the same message again, for as long as it is bound.
     pub fn rebind(&self) {
         let (channel, line) = {
@@ -310,10 +386,42 @@ impl Row {
         self.imp().body.built().clone()
     }
 
+    /// The line with the badges, the name and the time; the body's too in
+    /// Compact. For the tests.
+    #[cfg(test)]
+    pub(crate) fn header(&self) -> gtk::Box {
+        self.imp().header.built().clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn time(&self) -> gtk::Label {
+        self.imp().time.built().clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn name(&self) -> gtk::Label {
+        self.imp().name.built().clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reply(&self) -> gtk::Label {
+        self.imp().reply.built().clone()
+    }
+
     /// `CLEARMSG` reached a message on show: the row binds again, which strikes it
     /// through and adds the mark.
     fn deleted(&self, _deleted: bool) {
         self.rebind();
+    }
+
+    /// A message left the middle of the chat: this one, after it, takes the
+    /// other tint of its style.
+    fn shaded(&self, shaded: bool) {
+        if shaded {
+            self.add_css_class("shaded");
+        } else {
+            self.remove_css_class("shaded");
+        }
     }
 
     /// Lends the body its emote images while the row is on show, and takes them

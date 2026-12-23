@@ -4,7 +4,7 @@
 use adw::prelude::*;
 use glib::clone;
 
-use crate::config::Settings;
+use crate::config::{MessageStyle, Settings};
 use crate::core::AppCore;
 
 /// The settings dialog.
@@ -37,13 +37,14 @@ pub fn dialog(core: &AppCore) -> adw::PreferencesDialog {
         "The height of an emote, before the display's scale",
         |settings, value| settings.emote_size = value as i32,
     ));
-    text.add(&toggle(
+    let timestamps = toggle(
         core,
         settings.show_timestamps,
         "Show timestamps",
         "The time before each message",
         |settings, value| settings.show_timestamps = value,
-    ));
+    );
+    text.add(&timestamps.clone());
     text.add(&toggle(
         core,
         settings.clock_24h,
@@ -59,6 +60,61 @@ pub fn dialog(core: &AppCore) -> adw::PreferencesDialog {
         |settings, value| settings.animations = value,
     ));
     page.add(&text);
+
+    // How a message is laid out, and how dark the rows are that alternate.
+    let formatting = adw::PreferencesGroup::new();
+    formatting.set_title("Formatting");
+    let style = adw::ComboRow::builder().title("Message style").build();
+    style.set_model(Some(&gtk::StringList::new(
+        &MessageStyle::ALL.map(MessageStyle::label),
+    )));
+    let darkening = spin(
+        core,
+        0.0,
+        50.0,
+        1.0,
+        0,
+        f64::from(settings.row_darkening),
+        "Row darkening",
+        "In percent: how dark every second row is in Classic and Compact",
+        |settings, value| settings.row_darkening = value as u32,
+    );
+    // A row that makes no sense in the style on show is dimmed, not hidden:
+    // the darkening has no rows to tint in Modern, the time has no place in
+    // Compact.
+    fn fits(style: MessageStyle, timestamps: &adw::SwitchRow, darkening: &adw::SpinRow) {
+        timestamps.set_sensitive(!style.inline());
+        darkening.set_sensitive(style.alternates());
+    }
+    style.connect_selected_notify(clone!(
+        #[weak]
+        core,
+        #[weak]
+        style,
+        #[weak]
+        timestamps,
+        #[weak]
+        darkening,
+        #[upgrade_or]
+        return,
+        move |_| {
+            let picked = MessageStyle::ALL[style.selected() as usize];
+            style.set_subtitle(picked.description());
+            fits(picked, &timestamps, &darkening);
+            core.update_settings(|settings| settings.message_style = picked);
+        }
+    ));
+    style.set_selected(
+        MessageStyle::ALL
+            .iter()
+            .position(|known| *known == settings.message_style)
+            .unwrap_or(0) as u32,
+    );
+    style.set_subtitle(settings.message_style.description());
+    fits(settings.message_style, &timestamps, &darkening);
+    formatting.add(&style);
+    formatting.add(&darkening);
+    page.add(&formatting);
 
     let messages = adw::PreferencesGroup::new();
     messages.set_title("Messages");

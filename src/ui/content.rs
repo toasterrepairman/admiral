@@ -28,6 +28,9 @@ pub struct Parts<'a> {
     pub options: ImageOptions,
     /// The theme, for the colours that have no version that suits both.
     pub dark: bool,
+    /// The message starts with its name and a colon, as the Compact style lays
+    /// it out; otherwise the name stands over the message.
+    pub inline_name: bool,
 }
 
 /// Twitch's own palette for chatters who picked no colour.
@@ -79,14 +82,20 @@ fn message(chat: &Chat, parts: &Parts) -> Content {
     let mut images = Vec::new();
     let attributes = pango::AttrList::new();
 
-    // A `/me` has no name in its header: the name starts the body instead.
-    if chat.action {
+    // A `/me` has no name in its header: the name starts the body instead. So
+    // it does where the style puts it in front of the message, after a colon.
+    let inline = parts.inline_name && !chat.action;
+    if chat.action || inline {
         text.push_str(&chat.name);
         escape(&chat.name, &mut markup);
-        if !chat.text.is_empty() {
-            text.push(' ');
-            markup.push(' ');
-        }
+    }
+    if inline {
+        text.push_str(": ");
+        markup.push_str(": ");
+    }
+    if chat.action && !chat.text.is_empty() {
+        text.push(' ');
+        markup.push(' ');
     }
     for segment in resolve(&chat.text, &chat.emotes, &lookup) {
         match segment {
@@ -142,14 +151,21 @@ fn message(chat: &Chat, parts: &Parts) -> Content {
         }
     }
 
-    if chat.action {
+    if chat.action || inline {
         let color = foreground(name_color(&chat.name, &chat.login, chat.color, parts.dark));
-        add(
-            &attributes,
-            0..text.len(),
-            pango::AttrInt::new_style(pango::Style::Italic),
-        );
-        add(&attributes, 0..text.len(), color);
+        if chat.action {
+            // A `/me` is all in the chatter's colour, and in italics.
+            add(
+                &attributes,
+                0..text.len(),
+                pango::AttrInt::new_style(pango::Style::Italic),
+            );
+            add(&attributes, 0..text.len(), color);
+        } else {
+            // The name is in the chatter's colour; the colon is the theme's
+            // own, like the message.
+            add(&attributes, 0..chat.name.len(), color);
+        }
         add(
             &attributes,
             0..chat.name.len(),
@@ -378,6 +394,7 @@ mod tests {
                 emote_size: 28,
             },
             dark: true,
+            inline_name: false,
         }
     }
 
@@ -579,6 +596,7 @@ mod tests {
                 emote_size: 28,
             },
             dark: true,
+            inline_name: false,
         };
         // Building the message asks for its emote, and the frames arrive.
         let content = message(&chat("lol KEKW"), &parts);
@@ -612,5 +630,50 @@ mod tests {
                 ("Weight".to_owned(), 0, "SomeName".len() as u32),
             ]
         );
+    }
+
+    #[test]
+    fn an_inline_name_starts_the_message_after_a_colon() {
+        let mut inline = parts(Rc::default());
+        inline.inline_name = true;
+        let content = message(&chat("<hello> & https://x.y"), &inline);
+        assert_eq!(content.text, "SomeName: <hello> & https://x.y");
+        // Bold and coloured over the name alone: the colon is the theme's.
+        let name = "SomeName".len() as u32;
+        assert_eq!(
+            spans(&content.attributes),
+            [
+                ("Foreground".to_owned(), 0, name),
+                ("Weight".to_owned(), 0, name),
+            ]
+        );
+        // Escaped where the markup goes.
+        assert_eq!(
+            content.markup.as_deref(),
+            Some("SomeName: &lt;hello&gt; &amp; <a href=\"https://x.y\">https://x.y</a>")
+        );
+
+        // An emote is still placed by its offset in the text, colon included.
+        let sets = ChannelEmotes::new(
+            "1",
+            "x",
+            vec![],
+            &[Arc::new(EmoteSet::new(vec![bttv("KEKW", "kekw")]))],
+        );
+        inline.emotes = Some(&sets);
+        let content = message(&chat("lol KEKW"), &inline);
+        assert_eq!(content.text, "SomeName: lol \u{FFFC}");
+        assert_eq!(
+            content.images[0].byte,
+            content.text.len() - OBJECT.len_utf8()
+        );
+
+        // A `/me` has its name first without a colon, as in any style.
+        let mut action = chat("is here");
+        action.action = true;
+        assert_eq!(message(&action, &inline).text, "SomeName is here");
+
+        // Any other style leaves the message as it was.
+        assert_eq!(message(&chat("hi"), &parts(Rc::default())).text, "hi");
     }
 }

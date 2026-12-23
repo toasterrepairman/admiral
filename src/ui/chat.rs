@@ -16,7 +16,7 @@ use super::Built;
 use super::favorites::set_star_icon;
 use super::model::{LineModel, Sectioned};
 use super::row::Row;
-use crate::config::login;
+use crate::config::{MessageStyle, login};
 use crate::connection::State;
 use crate::core::AppCore;
 use crate::line::Line;
@@ -516,6 +516,16 @@ impl ChatView {
             return,
             move |_| view.refresh_star()
         ));
+        // The message style is a class of the list too: the style sheet keeps
+        // room around the cards that the other styles do without.
+        view.style_list(core.settings().message_style);
+        core.connect_settings_changed(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |core| view.style_list(core.settings().message_style)
+        ));
 
         // Where the list is scrolled. The adjustment says when it moved; whether
         // that was the reader is known from what the reader does to it.
@@ -631,6 +641,16 @@ impl ChatView {
             .as_ref()
             .is_some_and(|core| core.is_starred(&login));
         set_star_icon(star, &login, starred);
+    }
+
+    /// The list carries the class of `style` next to its own.
+    fn style_list(&self, style: MessageStyle) {
+        let list = self.imp().list.built();
+        let class = style.class();
+        if list.has_css_class(class) {
+            return;
+        }
+        list.set_css_classes(&["chat-list", class]);
     }
 
     // ---- What the page shows ---------------------------------------------------------------

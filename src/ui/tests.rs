@@ -17,7 +17,7 @@ use super::chat::{ChatView, day};
 use super::on_desktop;
 use super::row::Row;
 use super::window::MainWindow;
-use crate::config::{ConfigDir, Favorites, Settings};
+use crate::config::{ConfigDir, Favorites, MessageStyle, Settings};
 use crate::connection::{LOGIN, Link, State, ToMain, parse};
 use crate::core::AppCore;
 use crate::emotes::fetch::Fetched;
@@ -288,6 +288,17 @@ fn rows_of(view: &ChatView) -> Vec<Row> {
     let list = view.list();
     let mut found = Vec::new();
     rows(list.upcast_ref::<gtk::Widget>(), &mut found);
+    found
+}
+
+/// The children of the widget, from the first.
+fn children_of(widget: &gtk::Widget) -> Vec<gtk::Widget> {
+    let mut found = Vec::new();
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        found.push(widget.clone());
+        child = widget.next_sibling();
+    }
     found
 }
 
@@ -887,4 +898,673 @@ fn wait_dialog(shown: &Shown, appear: bool) -> Option<adw::Dialog> {
         spin(&shown.context, Duration::from_millis(80));
     }
     shown.window.visible_dialog()
+}
+
+// ---- Message styles -----------------------------------------------------------------------
+
+/// The settings of a chat in `style`, its alternating rows tinted by `darkening`
+/// percent.
+fn styled(style: MessageStyle, darkening: u32) -> Settings {
+    Settings {
+        message_style: style,
+        row_darkening: darkening,
+        ..Settings::default()
+    }
+}
+
+/// A subscription notice in `#forsen`, with the message `text` the subscriber
+/// sent under it.
+fn subscribed(id: &str, text: &str) -> String {
+    format!(
+        "@badge-info=;badges=;color=;display-name=Fan;emotes=;id={id};login=fan;room-id=51883159;\
+         system-msg=Fan\\ssubscribed\\swith\\sPrime.;tmi-sent-ts=1700000000000;user-id=7;\
+         msg-id=sub;msg-param-cumulative-months=3;msg-param-should-share-streak=0;\
+         msg-param-sub-plan=Prime;msg-param-sub-plan-name=Channel\\sSub\
+         :tmi.twitch.tv USERNOTICE #forsen :{text}"
+    )
+}
+
+/// A reply in `#forsen` by `ann` to `name`, who had written `to`. A tag's
+/// value has no room for a space: Twitch writes it as `\s`.
+fn replying(id: &str, name: &str, to: &str, text: &str) -> String {
+    format!(
+        "@badge-info=;badges=;color=;display-name=ann;emotes=;first-msg=0;id={id};room-id=51883159;\
+         reply-parent-display-name={name};reply-parent-msg-body={};reply-parent-msg-id=p1;\
+         reply-parent-user-id=1;reply-parent-user-login=someone;tmi-sent-ts=1700000000001;\
+         user-id=9 :ann!ann@ann.tmi.twitch.tv PRIVMSG #forsen :{text}",
+        to.replace(' ', "\\s")
+    )
+}
+/// A `/me` by `ann` in `#forsen`: `text`.
+fn acted(id: &str, text: &str) -> String {
+    format!(
+        "@badge-info=;badges=;color=;display-name=ann;emotes=;first-msg=0;id={id};room-id=51883159;\
+         tmi-sent-ts=1700000000002;user-id=9 :ann!ann@ann.tmi.twitch.tv PRIVMSG #forsen \
+         :\u{1}ACTION {text}\u{1}"
+    )
+}
+
+/// The rows of the list that are messages, on show or kept around, from the top.
+fn messages_of(view: &ChatView) -> Vec<Row> {
+    rows_of(view)
+        .into_iter()
+        .filter(|row| row.has_css_class("message"))
+        .collect()
+}
+
+#[test]
+fn classic_keeps_the_name_and_the_time_over_each_message() {
+    on_desktop(|| {
+        let mut settings = styled(MessageStyle::Classic, 10);
+        settings.show_timestamps = false;
+        let shown = Shown::new(settings);
+        let view = shown.view("forsen");
+        shown.add("forsen", 1, 4, 0);
+        shown.settle();
+
+        let rows = messages_of(&view);
+        assert_eq!(rows.len(), 4);
+        for row in &rows {
+            // The style sheet knows the row by its class.
+            assert!(
+                row.has_css_class("classic") && !row.has_css_class("modern"),
+                "{row:?}"
+            );
+            // As in Modern: the name over the text, the body under the header,
+            // and the message as it was sent.
+            assert!(row.name().is_visible());
+            assert_eq!(row.body().label().text(), "hello");
+            assert_eq!(row.body().parent(), Some(row.clone().upcast()));
+        }
+        // The time stands where the setting puts it, here out of sight.
+        assert!(rows.iter().all(|row| !row.time().is_visible()));
+        shown
+            .core
+            .update_settings(|settings| settings.show_timestamps = true);
+        shown.settle();
+        assert!(messages_of(&view).iter().all(|row| row.time().is_visible()));
+        // The list carries the class too, for the room it keeps around its rows.
+        assert!(view.list().has_css_class("classic"));
+        assert!(view.list().has_css_class("chat-list"));
+    });
+}
+
+#[test]
+fn compact_puts_the_name_in_front_of_the_message() {
+    on_desktop(|| {
+        // The setting for the time is on: Compact has no time all the same.
+        let shown = Shown::new(styled(MessageStyle::Compact, 10));
+        let view = shown.view("forsen");
+        shown.add("forsen", 1, 3, 0);
+        shown.hears(&[&subscribed("n1", "hi there")]);
+        shown.settle();
+
+        let rows = rows_of(&view);
+        let messages: Vec<_> = rows
+            .iter()
+            .filter(|row| row.has_css_class("message"))
+            .collect();
+        assert_eq!(messages.len(), 3, "the message rows on show");
+        for row in &messages {
+            assert!(row.has_css_class("compact"), "{row:?}");
+            // No time and no name of its own: the body is in the header, after
+            // the badges, taking the rest of the line, and starts with the name.
+            assert!(!row.time().is_visible());
+            assert!(!row.name().is_visible());
+            assert_eq!(row.body().parent(), Some(row.header().upcast()));
+            assert_eq!(row.body().label().text(), "SomeName: hello");
+            assert!(row.body().hexpands());
+        }
+        // A notice keeps its lines: the system text in the header and what the
+        // user sent under it, starting with the name as any message does; the
+        // time is nowhere.
+        let note = rows
+            .iter()
+            .find(|row| row.has_css_class("note"))
+            .expect("the notice");
+        assert!(note.has_css_class("compact") && note.has_css_class("sub"));
+        assert_eq!(note.body().parent(), Some(note.clone().upcast()));
+        assert_eq!(note.body().label().text(), "Fan: hi there");
+        assert!(!note.time().is_visible());
+        assert!(view.list().has_css_class("compact"));
+
+        // The rows follow a change of the style on the spot: the body moves
+        // back under the header, and the name and the time return. The row
+        // reads from the top: the header, the line about a reply, the body. A
+        // row that showed Compact has that line first, and the body, coming
+        // back into the row, must not land over the header.
+        shown.core.update_settings(|settings| {
+            settings.message_style = MessageStyle::Modern;
+            settings.show_timestamps = true;
+        });
+        shown.settle();
+        for row in rows_of(&view) {
+            assert!(
+                row.has_css_class("modern") && !row.has_css_class("compact"),
+                "{row:?}"
+            );
+            assert_eq!(
+                children_of(row.upcast_ref()),
+                vec![
+                    row.header().upcast::<gtk::Widget>(),
+                    row.reply().upcast::<gtk::Widget>(),
+                    row.body().upcast::<gtk::Widget>(),
+                ],
+                "the row's children, from the top"
+            );
+            assert!(!row.body().hexpands());
+        }
+        for row in messages_of(&view) {
+            assert!(row.name().is_visible() && row.time().is_visible());
+            assert_eq!(row.body().label().text(), "hello");
+        }
+        assert!(messages_of(&view)[0].time().is_visible());
+        assert!(view.list().has_css_class("modern"));
+
+        // And back once more.
+        shown
+            .core
+            .update_settings(|settings| settings.message_style = MessageStyle::Compact);
+        shown.settle();
+        for row in messages_of(&view) {
+            assert!(row.has_css_class("compact"));
+            assert_eq!(row.body().parent(), Some(row.header().upcast()));
+            assert_eq!(row.body().label().text(), "SomeName: hello");
+            assert!(!row.time().is_visible() && !row.name().is_visible());
+        }
+        assert!(view.list().has_css_class("compact"));
+
+        // A `/me` has its name in its text already: it takes the header's line
+        // all the same, with no name of its own over it.
+        shown.hears(&[&acted("a1", "waves")]);
+        shown.settle();
+        let action = row_of(&view, "a1");
+        assert!(action.has_css_class("action") && action.has_css_class("compact"));
+        assert!(!action.name().is_visible() && !action.time().is_visible());
+        assert_eq!(action.body().parent(), Some(action.header().upcast()));
+        assert_eq!(action.body().label().text(), "ann waves");
+    });
+}
+
+/// The line about what a message replies to stands over the message in every
+/// style: under the line with the name where there is one, and first where the
+/// name is in the message itself.
+#[test]
+fn the_line_about_a_reply_stays_over_the_message() {
+    on_desktop(|| {
+        for style in [
+            MessageStyle::Compact,
+            MessageStyle::Classic,
+            MessageStyle::Modern,
+        ] {
+            let shown = Shown::new(styled(style, 10));
+            let view = shown.view("forsen");
+            shown.add("forsen", 1, 1, 0);
+            shown.hears(&[&replying("r1", "Forsen", "hello there", "hi again")]);
+            shown.settle();
+
+            let row = row_of(&view, "r1");
+            let (reply, header, body) = (row.reply(), row.header(), row.body());
+            assert!(reply.is_visible());
+            assert_eq!(reply.text(), "replying to Forsen");
+            assert_eq!(reply.tooltip_text().as_deref(), Some("hello there"));
+            assert_eq!(reply.parent(), Some(row.clone().upcast()), "{style:?}");
+            let inline = style.inline();
+            assert_eq!(
+                reply.prev_sibling().as_ref() == Some(header.upcast_ref::<gtk::Widget>()),
+                !inline,
+                "{style:?}: under the header with the name, or first"
+            );
+            if inline {
+                assert!(reply.prev_sibling().is_none(), "{style:?}: nothing over it");
+            } else {
+                // The message comes after it, in the row.
+                assert_eq!(body.prev_sibling(), Some(reply.upcast()), "{style:?}");
+            }
+        }
+    });
+}
+
+/// What the window last drew, read back: `rgba` per pixel, `stride` bytes to a
+/// row of them, and the margin a window's frame keeps around its content. Taken
+/// in the moment after a frame is painted (in GTK 4.20 a `WidgetPaintable`
+/// holds nothing in between) and at the frame's own size, so nothing is scaled.
+struct Frame {
+    pixels: Vec<u8>,
+    stride: usize,
+    margin: i32,
+}
+
+impl Frame {
+    /// The window's last frame. With `ADMIRAL_SHOTS` naming a directory, the
+    /// frame is kept there as `name.png` to look at.
+    fn of(shown: &Shown, name: &str) -> Frame {
+        let window = shown.window.clone();
+        let paintable = gtk::WidgetPaintable::new(Some(&window));
+        // The software renderer, as the one GTK paints with where there is no
+        // EGL (an Xvfb has none). It is realized once, for all it has to take.
+        let surface = window.surface().expect("a shown window has a surface");
+        let renderer = gsk::CairoRenderer::new();
+        renderer
+            .realize(Some(&surface))
+            .expect("the renderer is realized");
+        let taken = Rc::new(RefCell::new(None));
+        let clock = window
+            .frame_clock()
+            .expect("a shown window has a frame clock");
+        let handler = clock.connect_after_paint(glib::clone!(
+            #[strong]
+            taken,
+            #[strong]
+            renderer,
+            #[weak]
+            paintable,
+            move |_| {
+                let mut taken = taken.borrow_mut();
+                if taken.is_some() {
+                    return;
+                }
+                let snapshot = gtk::Snapshot::new();
+                let (width, height) = (paintable.intrinsic_width(), paintable.intrinsic_height());
+                paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
+                *taken = snapshot
+                    .to_node()
+                    .map(|node| renderer.render_texture(&node, None));
+            }
+        ));
+        window.queue_draw();
+        for _ in 0..10 {
+            if taken.borrow().is_some() {
+                break;
+            }
+            spin(&shown.context, FRAMES);
+        }
+        glib::signal_handler_disconnect(&clock, handler);
+        renderer.unrealize();
+        let texture = taken.borrow_mut().take().expect("a frame was painted");
+        if let Some(directory) = std::env::var_os("ADMIRAL_SHOTS") {
+            let _ = std::fs::create_dir_all(&directory);
+            let path = PathBuf::from(directory).join(format!("{name}.png"));
+            texture.save_to_png(path).expect("the frame as a png");
+        }
+        let mut downloader = gdk::TextureDownloader::new(&texture);
+        downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+        let (bytes, stride) = downloader.download_bytes();
+        let pixels = bytes.to_vec();
+        let margin = (texture.width() - window.width()) / 2;
+        Frame {
+            pixels,
+            stride,
+            margin,
+        }
+    }
+
+    /// The colour at `(x, y)` of the window's content.
+    fn pixel(&self, x: i32, y: i32) -> [u8; 4] {
+        let at = (y + self.margin) as usize * self.stride + (x + self.margin) as usize * 4;
+        self.pixels[at..at + 4].try_into().expect("rgba")
+    }
+
+    /// The colour behind each message on show, a little in from the row's left
+    /// edge, where only the row's own background stands.
+    fn tints(&self, window: &MainWindow, view: &ChatView) -> Vec<[u8; 4]> {
+        self.stripes(window, view)
+            .into_iter()
+            .map(|(_, tint)| tint)
+            .collect()
+    }
+
+    /// Each message on show with the colour behind it, from the top. Only the
+    /// rows wholly in view count: the first on show may be cut at the top, and
+    /// over the last 60px of the list stands the toast about the channel list,
+    /// which the core of a test cannot save.
+    fn stripes(&self, window: &MainWindow, view: &ChatView) -> Vec<(String, [u8; 4])> {
+        let list = view
+            .list()
+            .compute_bounds(window)
+            .expect("inside the window");
+        let top = f64::from(list.y()) + 0.5;
+        let clear = f64::from(list.y() + list.height()) - 60.0;
+        messages_of(view)
+            .into_iter()
+            .filter(|row| row.is_mapped())
+            .filter_map(|row| {
+                let bounds = row.compute_bounds(window).expect("inside the window");
+                let (y, bottom) = (
+                    f64::from(bounds.y()),
+                    f64::from(bounds.y() + bounds.height()),
+                );
+                (top <= y && bottom <= clear).then(|| {
+                    let tint = self.pixel(
+                        bounds.x() as i32 + 4,
+                        (bounds.y() + bounds.height() / 2.0) as i32,
+                    );
+                    let id = row
+                        .line()
+                        .and_then(|line| line.message_id())
+                        .unwrap_or_default();
+                    (id, tint)
+                })
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn every_second_row_is_tinted_as_the_row_darkening_says() {
+    on_desktop(|| {
+        // (style, darkening in percent, whether a row differs from the next)
+        let cases = [
+            (MessageStyle::Classic, 10, true),
+            (MessageStyle::Classic, 0, false),
+            (MessageStyle::Compact, 10, true),
+            (MessageStyle::Modern, 10, false),
+        ];
+        let mut at_10 = None;
+        for (style, darkening, alternates) in cases {
+            crate::ui::style::set_row_darkening(darkening);
+            // Tall enough for the chat to stay unscrolled to the end: the rows
+            // keep their places then, and the toast about the channel list
+            // (kept nowhere, in a test) stays clear of them.
+            let shown = Shown::sized(styled(style, darkening), 600, 700);
+            let view = shown.view("forsen");
+            shown.add("forsen", 1, 4, 0);
+            shown.settle();
+            let frame = Frame::of(
+                &shown,
+                &format!("{}-{}", style.label().to_lowercase(), darkening),
+            );
+            let tints = frame.tints(&shown.window, &view);
+            let [first, second, third, ..] = tints[..] else {
+                panic!("four messages on show: {tints:?}")
+            };
+            assert_eq!(
+                first != second,
+                alternates,
+                "{style:?} at {darkening}%: {first:?} then {second:?}"
+            );
+            assert_eq!(first, third, "rows of one parity share a tint: {tints:?}");
+            if (style, darkening) == (MessageStyle::Classic, 10) {
+                at_10 = Some(first);
+            }
+            // The tint is the message's, which its row says with a class,
+            // whatever its place among the widgets the list has made.
+            for row in messages_of(&view) {
+                assert_eq!(
+                    row.has_css_class("shaded"),
+                    row.line().unwrap().is_shaded(),
+                    "{row:?}"
+                );
+            }
+        }
+
+        // The tint follows its setting while the chat is on show.
+        let shown = Shown::sized(styled(MessageStyle::Classic, 10), 600, 700);
+        let view = shown.view("forsen");
+        shown.add("forsen", 1, 4, 0);
+        shown.settle();
+        shown
+            .core
+            .update_settings(|settings| settings.row_darkening = 40);
+        shown.settle();
+        let frame = Frame::of(&shown, "classic-40");
+        let tints = frame.tints(&shown.window, &view);
+        assert_ne!(Some(tints[0]), at_10, "the rows took the new darkening");
+    });
+}
+
+/// The tint of a row is its message's. It stays the same while messages
+/// arrive, the oldest leave and the reader scrolls — however the list makes
+/// and reuses its rows — and only a message taken out of the middle makes the
+/// ones after it trade places.
+#[test]
+fn a_message_keeps_its_tint_while_the_chat_moves_on() {
+    on_desktop(|| {
+        crate::ui::style::set_row_darkening(10);
+        let mut settings = styled(MessageStyle::Compact, 10);
+        // The oldest 50 go once the chat is 150 long: plenty stays, so that
+        // the messages on show are on show still.
+        settings.message_cap = 100;
+        let shown = Shown::sized(settings, 600, 700);
+        let view = shown.view("forsen");
+        let alternates =
+            |stripes: &[(String, [u8; 4])]| stripes.windows(2).all(|pair| pair[0].1 != pair[1].1);
+        let tint_of = |stripes: &[(String, [u8; 4])], id: &str| {
+            stripes
+                .iter()
+                .find(|(found, _)| found == id)
+                .map(|(_, tint)| *tint)
+        };
+
+        // A window full and more, at its end.
+        shown.add("forsen", 0, 145, 0);
+        shown.settle();
+        let frame = Frame::of(&shown, "compact-long");
+        let before = frame.stripes(&shown.window, &view);
+        assert!(before.len() > 10, "{before:?}");
+        assert!(alternates(&before), "{before:?}");
+
+        // Five more, the last of which takes the oldest 50 away. The window
+        // follows the newest, and the rows coming in are its own: the messages
+        // that stay on show keep their tints.
+        shown.add("forsen", 145, 5, 0);
+        shown.settle();
+        assert_eq!(
+            shown
+                .core
+                .model("forsen")
+                .line(0)
+                .and_then(|line| line.message_id())
+                .as_deref(),
+            Some("m50")
+        );
+        let frame = Frame::of(&shown, "compact-longer");
+        let after = frame.stripes(&shown.window, &view);
+        assert!(alternates(&after), "{after:?}");
+        let stayed: Vec<_> = after
+            .iter()
+            .filter(|(id, _)| tint_of(&before, id).is_some())
+            .collect();
+        assert!(
+            stayed.len() >= 10,
+            "messages on show before and after: {before:?} then {after:?}"
+        );
+        for (id, tint) in stayed {
+            assert_eq!(
+                Some(*tint),
+                tint_of(&before, id),
+                "{id} keeps its tint: {before:?} then {after:?}"
+            );
+        }
+
+        // Up five rows, as the reader would: the rows coming into view are
+        // made for messages that were out of it.
+        // A row's height, taken from one that is on show: a row the list only
+        // keeps around is not laid out.
+        let step = f64::from(
+            messages_of(&view)
+                .into_iter()
+                .find(|row| row.is_mapped())
+                .expect("a message on show")
+                .height(),
+        );
+        assert!(step > 0.0, "the row is laid out: {step}");
+        let value = view.scrolled_window().vadjustment().value();
+        scroll(&shown, &view, value - 5.0 * step);
+        let frame = Frame::of(&shown, "compact-scrolled");
+        let scrolled = frame.stripes(&shown.window, &view);
+        assert!(alternates(&scrolled), "{scrolled:?}");
+        assert!(
+            scrolled.iter().any(|(id, _)| tint_of(&after, id).is_none()),
+            "rows came into view: {after:?} then {scrolled:?}"
+        );
+        for (id, tint) in &scrolled {
+            if let Some(was) = tint_of(&after, id) {
+                assert_eq!(
+                    *tint, was,
+                    "{id} keeps its tint: {after:?} then {scrolled:?}"
+                );
+            }
+        }
+
+        // A moderator's deletion takes one out of the middle of the view: the
+        // messages above it keep their tints, the ones below trade, and it
+        // still reads every other one.
+        shown
+            .core
+            .update_settings(|settings| settings.show_deleted = false);
+        let gone = "m130";
+        assert!(tint_of(&scrolled, gone).is_some(), "{gone} is on show");
+        shown.hears(&[&format!(
+            "@login=someone;room-id=51883159;target-msg-id={gone};tmi-sent-ts=1700000000003 \
+             :tmi.twitch.tv CLEARMSG #forsen :hello"
+        )]);
+        shown.settle();
+        let frame = Frame::of(&shown, "compact-deleted");
+        let deleted = frame.stripes(&shown.window, &view);
+        assert!(alternates(&deleted), "{deleted:?}");
+        for (id, tint) in &deleted {
+            if let Some(was) = tint_of(&scrolled, id) {
+                let above = id.as_str() < gone;
+                assert_eq!(
+                    *tint == was,
+                    above,
+                    "{id} {} its tint: {scrolled:?} then {deleted:?}",
+                    if above { "keeps" } else { "trades" }
+                );
+            }
+        }
+        assert!(deleted.len() >= scrolled.len() - 2);
+    });
+}
+
+/// Classic and Compact are boxy: a row lies against the next and against the
+/// edges of the list, with nothing of the list's own background in between.
+#[test]
+fn the_rows_of_a_stripe_style_lie_against_each_other() {
+    on_desktop(|| {
+        crate::ui::style::set_row_darkening(10);
+        for style in [MessageStyle::Classic, MessageStyle::Compact] {
+            let shown = Shown::sized(styled(style, 10), 600, 700);
+            let view = shown.view("forsen");
+            shown.add("forsen", 1, 2, 0);
+            shown.settle();
+            let frame = Frame::of(&shown, &format!("{}-boxy", style.label().to_lowercase()));
+            let rows = messages_of(&view);
+            let bounds = |row: &Row| {
+                row.compute_bounds(&shown.window)
+                    .expect("inside the window")
+            };
+            let (first, second) = (bounds(&rows[0]), bounds(&rows[1]));
+            // The left and the right pixel column of the rows, from the top of
+            // the first to the bottom of the second; the one pixel where the
+            // two meet is left out of it.
+            let (left, right) = (
+                first.x().round() as i32,
+                (first.x() + first.width()).round() as i32 - 1,
+            );
+            let (top, meet, bottom) = (
+                first.y().round() as i32,
+                second.y().round() as i32,
+                (second.y() + second.height()).round() as i32 - 1,
+            );
+            let column = |x: i32| {
+                (top..=bottom)
+                    .filter(|&y| y != meet)
+                    .map(|y| frame.pixel(x, y))
+                    .collect::<Vec<_>>()
+            };
+            // The tint of each row, as read where only the row itself stands.
+            let (first_tint, second_tint) = (
+                frame.pixel(left + 4, top + 2),
+                frame.pixel(left + 4, bottom - 2),
+            );
+            assert_ne!(first_tint, second_tint, "{style:?}");
+            for x in [left, right] {
+                let column = column(x);
+                assert!(
+                    column
+                        .iter()
+                        .all(|pixel| *pixel == first_tint || *pixel == second_tint),
+                    "{style:?} at x = {x}: {column:?}"
+                );
+            }
+        }
+    });
+}
+
+/// The settings dialog's combobox for the message style, and under it the row
+/// for the darkening, which only the styles with alternating rows can use.
+#[test]
+fn the_settings_dialog_chooses_the_message_style() {
+    on_desktop(|| {
+        let shown = Shown::new(Settings::default());
+        let view = shown.view("forsen");
+        shown.add("forsen", 1, 2, 0);
+        let _ = gtk::prelude::WidgetExt::activate_action(&shown.window, "win.settings", None);
+        let dialog = wait_dialog(&shown, true).expect("the settings present");
+        let rows = preference_rows(dialog.upcast_ref::<gtk::Widget>());
+        let row = |title: &str| {
+            rows.iter()
+                .find(|row| row.title() == title)
+                .unwrap_or_else(|| panic!("a row titled {title}"))
+        };
+        let combo = row("Message style")
+            .downcast_ref::<adw::ComboRow>()
+            .expect("a combobox");
+        assert_eq!(combo.selected(), 0);
+        let (timestamps, darkening) = (row("Show timestamps"), row("Row darkening"));
+        // Modern has no alternating rows: the darkening is dimmed.
+        assert!(
+            timestamps.is_sensitive() && !darkening.is_sensitive(),
+            "in Modern"
+        );
+
+        // Classic: the darkening is to be set, and the rows follow at once.
+        combo.set_selected(1);
+        shown.settle();
+        assert_eq!(shown.core.settings().message_style, MessageStyle::Classic);
+        assert!(
+            darkening.is_sensitive() && timestamps.is_sensitive(),
+            "in Classic"
+        );
+        assert!(
+            messages_of(&view)
+                .iter()
+                .all(|row| row.has_css_class("classic"))
+        );
+
+        // Compact: the time has no place, so its row is dimmed.
+        combo.set_selected(2);
+        shown.settle();
+        assert_eq!(shown.core.settings().message_style, MessageStyle::Compact);
+        assert!(
+            darkening.is_sensitive() && !timestamps.is_sensitive(),
+            "in Compact"
+        );
+        assert!(
+            messages_of(&view)
+                .iter()
+                .all(|row| row.has_css_class("compact"))
+        );
+        dialog.force_close();
+    });
+}
+
+/// The preference rows under a widget, whatever nests in between.
+fn preference_rows(root: &gtk::Widget) -> Vec<adw::PreferencesRow> {
+    fn walk(widget: &gtk::Widget, found: &mut Vec<adw::PreferencesRow>) {
+        let children = widget.observe_children();
+        for index in 0..children.n_items() {
+            if let Some(child) = children.item(index).and_downcast::<gtk::Widget>() {
+                if let Ok(row) = child.clone().downcast::<adw::PreferencesRow>() {
+                    found.push(row);
+                }
+                walk(&child, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, &mut found);
+    found
 }

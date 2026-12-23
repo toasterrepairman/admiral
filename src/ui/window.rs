@@ -299,7 +299,9 @@ impl MainWindow {
             #[upgrade_or]
             return,
             move |_| {
-                style::set_text_scale(core.settings().font_scale);
+                let settings = core.settings();
+                style::set_text_scale(settings.font_scale);
+                style::set_row_darkening(settings.row_darkening);
             }
         ));
         core.connect_toast(clone!(

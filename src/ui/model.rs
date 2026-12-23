@@ -8,6 +8,11 @@
 //!
 //! [`LineModel`] holds the messages and needs no display, so everything that
 //! fills them is tested without one; [`Sectioned`] is what a list is given.
+//!
+//! Classic and Compact tint every second message. The tint is the message's,
+//! not its row's: the model gives it as the message arrives, so it stays put
+//! while messages leave at the front and rows are reused for others, and only
+//! a message taken out of the middle makes the ones after it trade places.
 
 use std::cell::{Cell, RefCell};
 
@@ -34,6 +39,9 @@ pub struct ModelImp {
     /// Where each day's section starts and which day it is; sorted by position.
     sections: RefCell<Vec<(u32, NaiveDate)>>,
     cap: Cell<usize>,
+    /// The tint the next message takes, for the rows that alternate: it turns
+    /// over with each.
+    shaded: Cell<bool>,
 }
 
 #[glib::object_subclass]
@@ -120,6 +128,11 @@ impl LineModel {
     /// Adds a message at the end, starting a new day's section when the day changes.
     pub fn push(&self, line: Line) {
         let imp = self.imp();
+        // The rows of Classic and Compact alternate their tints from message
+        // to message: this one takes the tint kept for it, the light one
+        // first, and the next takes the other.
+        let shaded = imp.shaded.replace(!imp.shaded.get());
+        line.set_shaded(shaded);
         let position = {
             let mut lines = imp.lines.borrow_mut();
             let position = lines.len() as u32;
@@ -158,6 +171,13 @@ impl LineModel {
             return true;
         }
         imp.lines.borrow_mut().remove(position);
+        // The messages after it move up a place: each takes the tint of the one
+        // before it, so that the rows still alternate. They are taken hold of
+        // first: a row that one of them tells may ask the model.
+        let rest: Vec<Line> = imp.lines.borrow()[position..].to_vec();
+        for line in &rest {
+            line.set_shaded(!line.is_shaded());
+        }
         self.find_sections();
         self.items_changed(position as u32, 1, 0);
         true
@@ -404,5 +424,39 @@ mod tests {
         );
         assert!(model.mark_deleted("later", false));
         assert_eq!(model.section(1), (0, 1));
+    }
+
+    /// The tint of the alternating rows is the message's: given as it arrives,
+    /// kept while messages leave at the front, traded only when one leaves from
+    /// the middle.
+    #[test]
+    fn every_other_message_is_shaded_and_keeps_its_tint() {
+        let model = LineModel::new(50);
+        for n in 0..60 {
+            model.push(line(1, &format!("m{n}")));
+        }
+        // Every other one, from the second.
+        assert!((0..60).all(|n| model.line(n).unwrap().is_shaded() == (n % 2 == 1)));
+        // 45 more: the 100th is the cap and its batch, so the first 50 go. The
+        // tints stay with their messages.
+        for n in 60..105 {
+            model.push(line(1, &format!("m{n}")));
+        }
+        assert_eq!(
+            (model.len(), model.line(0).unwrap().message_id().as_deref()),
+            (55, Some("m50"))
+        );
+        assert!((0..55).all(|n| model.line(n).unwrap().is_shaded() == (n % 2 == 1)));
+        // The eighth goes: the ones before it keep their tints, the ones after
+        // it trade, and from the top it still reads every other one.
+        assert!(model.mark_deleted("m57", false));
+        assert_eq!(model.len(), 54);
+        assert_eq!(model.line(7).unwrap().message_id().as_deref(), Some("m58"));
+        assert!(!model.line(6).unwrap().is_shaded(), "m56, as it was");
+        assert!(
+            model.line(7).unwrap().is_shaded(),
+            "m58 takes the place and the tint of m57"
+        );
+        assert!((0..54).all(|n| model.line(n).unwrap().is_shaded() == (n % 2 == 1)));
     }
 }

@@ -622,6 +622,75 @@ All of this arrives as parsed types from `twitch-irc` and is dropped today by th
 
 ---
 
+## 18. Eighth pass: message styles (2026-12-23 live feedback, round eight)
+
+- [x] **Three message styles and a darkening.** `message_style` in the
+  settings (Modern, Classic, Compact; written lowercase, and a name that is
+  not known is Modern) and `row_darkening` (0 to 50 %, 10 by default), under
+  "Formatting" in the preferences, after "Text". Modern is the bubbles as
+  they were. Classic keeps the line with the name and the time, drops the
+  bubble and tints every second message; the others get half the darkening,
+  so the two hues stay similar. Compact lays a message out as the web chat
+  does: no time, `Name: message` on the badges' line, the name bold in the
+  chatter's colour and the colon in the theme's text colour, so that a light
+  theme stays readable. The line about a reply stays over the message in all
+  three; a notice keeps its own lines.
+- [x] **The tint of a row is its message's, not its widget's.** Live testing
+  showed the stripes flicker at 250 messages and more. The first sheet chose
+  the tint by `:nth-child` among the list's items, and a `ListView` has
+  items only for what is in and around the view: past a window full, the
+  first one changed with every arrival, and the whole chat swapped tints at
+  once. Now `LineModel::push` gives each message its tint as it arrives (the
+  `shaded` property of a `Line`; the first is light, the next dark), a row
+  shows it as a class, and it stays with the message through trimming, reuse
+  and scrolling. Only a message taken out of the middle (`CLEARMSG` with
+  deleted messages hidden) makes the ones after it trade: the model flips
+  them and each bound row follows `notify::shaded`.
+- [x] **A row that showed Compact kept its body over the header.** Live
+  testing: in Classic the name and the time stood under many a message. In
+  Compact the line about a reply is first in the row and the body is in the
+  header; bound again as Classic, the body came back right after that line —
+  over the header — and stayed there, since later binds asked only its
+  parent. `place_body` puts the reply line in its place first and asks the
+  body's previous sibling as well as its parent. (`GtkBox::insert_child_after`
+  takes only a child without a parent: `unparent()` first.)
+- [x] **Boxy takes the theme's margin too.** Adwaita keeps 2px around every
+  item of a list (`listview > row { padding: 2px }`, read from the gresource
+  of libadwaita): the striped styles zero it for their items, and a date
+  header keeps its margins above and below only. Verified on GTK 4.20: a
+  custom property holding `alpha(@view_fg_color, …)` set on `.chat-list`
+  and read through `var()` further down, also from another custom property.
+- [x] **A setting's sheet comes after the base sheet.** The darkening is a
+  sheet of its own, with defaults in the base one; providers of one priority
+  are read in the order they were added, and in the test suite the
+  darkening's came first. Both setting sheets (`SCALE`, `DARKEN`) are added
+  at `STYLE_PROVIDER_PRIORITY_APPLICATION + 1`.
+- [x] **The display tests read pixels.** `Frame` takes a frame from an
+  after-paint handler (a `WidgetPaintable` is empty in between): the node of
+  the snapshot is rendered by a `CairoRenderer`, since this Xvfb has no EGL
+  for the GL one, and read back with `TextureDownloader`. `ADMIRAL_SHOTS=dir`
+  keeps each frame as a png. A row is sampled only when it lies wholly in
+  the list: the top row is cut by a scroll, the toast about the channel list
+  (which a test's core cannot save) covers the last 60px, and a row the list
+  keeps around without showing it has no height.
+- [x] **IRC lines written by hand in tests.** The tags end at the first
+  space (`\s` inside a value); a `\` at the end of a Rust line also takes
+  the next line's indentation, so the space before the prefix is written
+  before it; a reply is built only from the complete set of
+  `reply-parent-*` tags.
+- [x] **A light theme in the harness.** libadwaita asks the portal for the
+  colour scheme, so the keyfile backend alone is not enough:
+  `ADW_DISABLE_PORTAL=1 GSETTINGS_BACKEND=keyfile XDG_CONFIG_HOME=<dir>`
+  with `glib-2.0/settings/keyfile` holding `color-scheme='default'`. The
+  styles were looked at in both themes.
+- [x] **Left as found.** The `Gtk-WARNING … without calling
+  gtk_widget_measure()` of `only_the_emotes_on_show_are_held` is older than
+  this round (the same count without these changes), and clippy is not run
+  by the repo (it stops at a range written backwards on purpose in
+  `emotes/text.rs`).
+
+---
+
 ## Open decisions
 
 | # | Decision | Recommendation |
