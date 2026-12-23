@@ -1,6 +1,6 @@
-//! The chat of one channel: where the channel is named, the state of its
-//! connection, and its messages in a list that follows the newest one while the
-//! reader is at the bottom and stays put otherwise.
+//! The chat of one channel: the state of its connection, and its messages in a
+//! list that follows the newest one while the reader is at the bottom and stays
+//! put otherwise.
 
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -13,7 +13,6 @@ use gtk::glib;
 use gtk::subclass::prelude::*;
 
 use super::Built;
-use super::favorites::set_star_icon;
 use super::model::{LineModel, Sectioned};
 use super::row::Row;
 use crate::config::{MessageStyle, login};
@@ -70,9 +69,6 @@ pub struct ChatImp {
     /// The day the date headers were named for.
     day: Cell<Option<NaiveDate>>,
 
-    entry: OnceCell<gtk::Entry>,
-    star: OnceCell<gtk::ToggleButton>,
-    modes: OnceCell<gtk::Label>,
     banner: OnceCell<adw::Banner>,
     stack: OnceCell<gtk::Stack>,
     selection: OnceCell<gtk::SingleSelection>,
@@ -178,7 +174,6 @@ impl ChatView {
             return;
         };
         imp.binding.set(true);
-        imp.entry.built().set_text(&login);
         let model = core.model(&login);
         let shown = Sectioned::new(&model);
         imp.selection.built().set_model(Some(&shown));
@@ -189,7 +184,6 @@ impl ChatView {
         imp.unread.set(0);
         imp.binding.set(false);
         self.refresh_pill();
-        self.refresh_star();
         self.refresh();
         self.follow_later();
         self.notify("channel");
@@ -203,11 +197,6 @@ impl ChatView {
         connect(self, "open-channel", move |view: &Self, channel: String| {
             handle(view, &channel)
         })
-    }
-
-    /// Puts the keyboard focus on the channel field.
-    pub fn focus_entry(&self) {
-        self.imp().entry.built().grab_focus();
     }
 
     /// The tab page the view is on; it asks for attention when messages arrive
@@ -236,12 +225,11 @@ impl ChatView {
         ));
     }
 
-    /// Stars the channel, or stops starring it.
-    pub fn toggle_star(&self) {
-        let star = self.imp().star.built();
-        if star.is_sensitive() {
-            star.emit_clicked();
-        }
+    /// Scrolls the list a page up or down, as Page_Up and Page_Down do from
+    /// the window, whatever holds the keyboard.
+    pub fn scroll_page(&self, scroll: gtk::ScrollType) {
+        self.user_scrolled();
+        self.imp().scrolled.built().emit_scroll_child(scroll, false);
     }
 
     // ---- Building ---------------------------------------------------------------------------
@@ -249,28 +237,6 @@ impl ChatView {
     /// The widgets. What needs the core is connected in `wire`.
     fn build(&self) {
         let imp = self.imp();
-
-        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        bar.add_css_class("channel-bar");
-
-        let entry = gtk::Entry::new();
-        entry.set_hexpand(true);
-        entry.set_placeholder_text(Some("Channel"));
-        entry.set_tooltip_text(Some("Type a channel and press Enter"));
-        entry.set_input_hints(gtk::InputHints::LOWERCASE | gtk::InputHints::NO_EMOJI);
-
-        let star = gtk::ToggleButton::new();
-        star.set_has_frame(false);
-        star.set_valign(gtk::Align::Center);
-
-        let modes = gtk::Label::new(None);
-        modes.add_css_class("modes");
-        modes.set_valign(gtk::Align::Center);
-        modes.set_tooltip_text(Some("What Twitch asks of chatters here"));
-
-        bar.append(&entry);
-        bar.append(&star);
-        bar.append(&modes);
 
         let banner = adw::Banner::builder().revealed(false).build();
         banner.set_button_label(None::<&str>);
@@ -362,7 +328,8 @@ impl ChatView {
         let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
         list.add_css_class("chat-list");
         list.set_header_factory(Some(&headers));
-        // The channel field keeps the keyboard; the list is read and scrolled.
+        // The list is for reading and scrolling; the keyboard goes to the
+        // header and its dialogs.
         list.set_focusable(false);
         list.set_single_click_activate(false);
 
@@ -371,10 +338,25 @@ impl ChatView {
         scrolled.set_child(Some(&list));
         scrolled.set_vexpand(true);
 
-        // What stands in for the list.
+        // What stands in for the list. The channel is named from the title in
+        // the header bar, which opens the chooser.
         let idle = adw::StatusPage::builder()
             .icon_name("network-wired-symbolic")
             .build();
+        let choose = gtk::Button::with_label("Choose a channel");
+        choose.add_css_class("suggested-action");
+        choose.set_halign(gtk::Align::Center);
+        let view = self.clone();
+        choose.connect_clicked(clone!(
+            #[weak]
+            view,
+            #[upgrade_or]
+            return,
+            move |_| {
+                let _ = view.activate_action("win.chooser", None);
+            }
+        ));
+        idle.set_child(Some(&choose));
         let connecting = adw::StatusPage::builder()
             .icon_name("content-loading-symbolic")
             .build();
@@ -409,13 +391,9 @@ impl ChatView {
         overlay.add_overlay(&revealer);
         overlay.set_clip_overlay(&revealer, false);
 
-        self.append(&bar);
         self.append(&banner);
         self.append(&overlay);
 
-        imp.entry.set(entry).expect("set once");
-        imp.star.set(star).expect("set once");
-        imp.modes.set(modes).expect("set once");
         imp.banner.set(banner).expect("set once");
         imp.stack.set(stack).expect("set once");
         imp.selection.set(selection).expect("set once");
@@ -433,46 +411,8 @@ impl ChatView {
     /// Connects what needs the core.
     fn wire(&self, core: &AppCore) {
         let imp = self.imp();
-        let entry = imp.entry.built();
-
         let view = self.clone();
-        entry.connect_activate(clone!(
-            #[weak]
-            view,
-            #[upgrade_or]
-            return,
-            move |_| view.activate()
-        ));
 
-        // Page up and page down scroll the chat from the channel field.
-        let keys = gtk::EventControllerKey::new();
-        keys.connect_key_pressed(clone!(
-            #[weak]
-            view,
-            #[upgrade_or]
-            return glib::Propagation::Proceed,
-            move |_, key, _, _| {
-                let scroll = match key {
-                    gdk::Key::Page_Up => gtk::ScrollType::PageUp,
-                    gdk::Key::Page_Down => gtk::ScrollType::PageDown,
-                    _ => return glib::Propagation::Proceed,
-                };
-                view.user_scrolled();
-                view.imp().scrolled.built().emit_scroll_child(scroll, false);
-                glib::Propagation::Stop
-            }
-        ));
-        entry.add_controller(keys);
-
-        imp.star.built().connect_toggled(clone!(
-            #[weak]
-            view,
-            #[upgrade_or]
-            return,
-            move |button| {
-                view.starred(button.is_active());
-            }
-        ));
         imp.banner.built().connect_button_clicked(clone!(
             #[weak]
             view,
@@ -508,13 +448,6 @@ impl ChatView {
                     view.refresh();
                 }
             }
-        ));
-        core.connect_favorites_changed(clone!(
-            #[weak]
-            view,
-            #[upgrade_or]
-            return,
-            move |_| view.refresh_star()
         ));
         // The message style is a class of the list too: the style sheet keeps
         // room around the cards that the other styles do without.
@@ -585,27 +518,10 @@ impl ChatView {
         scrolled.vscrollbar().add_controller(drag);
     }
 
-    // ---- The channel field and the buttons ------------------------------------------------
+    // ---- The channel -------------------------------------------------------------------------
 
     fn open(&self, channel: &str) {
         self.emit_by_name::<()>("open-channel", &[&channel.to_owned()]);
-    }
-
-    /// Enter in the field: a channel is opened.
-    fn activate(&self) {
-        let imp = self.imp();
-        let text = login(&imp.entry.built().text());
-        if text.is_empty() {
-            return;
-        }
-        imp.entry.built().set_text(&text);
-        imp.entry.built().set_position(-1);
-        self.open(&text);
-        // The field names the channel of its own page, whatever was opened.
-        let channel = self.login();
-        imp.entry
-            .built()
-            .set_text(channel.as_deref().unwrap_or_default());
     }
 
     /// A retry: the channel is asked for again.
@@ -613,34 +529,6 @@ impl ChatView {
         if let Some(login) = self.login() {
             self.open(&login);
         }
-    }
-
-    fn starred(&self, starred: bool) {
-        let imp = self.imp();
-        let channel = self
-            .login()
-            .unwrap_or_else(|| login(&imp.entry.built().text()));
-        if !channel.is_empty() {
-            if let Some(core) = imp.core.borrow().clone() {
-                core.set_starred(&channel, starred);
-            }
-        }
-    }
-
-    fn refresh_star(&self) {
-        let imp = self.imp();
-        let star = imp.star.built();
-        let channel = self.login();
-        star.set_sensitive(channel.is_some());
-        let Some(login) = channel else {
-            return;
-        };
-        let starred = imp
-            .core
-            .borrow()
-            .as_ref()
-            .is_some_and(|core| core.is_starred(&login));
-        set_star_icon(star, &login, starred);
     }
 
     /// The list carries the class of `style` next to its own.
@@ -660,9 +548,9 @@ impl ChatView {
         let imp = self.imp();
         let core = imp.core.borrow().clone();
         let channel = self.login();
-        let (state, modes) = match (&core, &channel) {
-            (Some(core), Some(login)) => (core.state(login), core.modes(login).summary()),
-            _ => (State::Disconnected, String::new()),
+        let state = match (&core, &channel) {
+            (Some(core), Some(login)) => core.state(login),
+            _ => State::Disconnected,
         };
         let lines = imp.selection.built().n_items() > 0;
         let name = channel
@@ -694,7 +582,7 @@ impl ChatView {
                 let (title, description) = match (&channel, &state) {
                     (None, _) => (
                         "Open a channel".to_owned(),
-                        "Type a channel name above and press Enter.",
+                        "Pick one below, or from the title in the header bar.",
                     ),
                     (Some(_), State::Disconnected) => (
                         format!("Disconnected from {name}"),
@@ -723,9 +611,6 @@ impl ChatView {
             }
             _ => banner.set_revealed(false),
         }
-
-        imp.modes.built().set_text(&modes);
-        imp.modes.built().set_visible(!modes.is_empty());
     }
 
     // ---- Where the list is scrolled ---------------------------------------------------------
@@ -951,10 +836,6 @@ impl ChatView {
 
     pub(crate) fn scrolled_window(&self) -> gtk::ScrolledWindow {
         self.imp().scrolled.built().clone()
-    }
-
-    pub(crate) fn entry(&self) -> gtk::Entry {
-        self.imp().entry.built().clone()
     }
 
     /// What the way back to the newest messages says; `None` while it is away.

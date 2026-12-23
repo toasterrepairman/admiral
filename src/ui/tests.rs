@@ -816,9 +816,9 @@ fn the_readers_scrolling_is_seen_before_the_list_moves() {
         assert!(
             controllers(&scrollbar).contains(&(gtk::EventControllerLegacy::static_type(), early))
         );
-        // The channel field has its keys.
+        // The window scrolls the chat from the keyboard, whatever holds it.
         assert!(
-            controllers(&view.entry())
+            controllers(&shown.window)
                 .iter()
                 .any(|(kind, _)| *kind == gtk::EventControllerKey::static_type())
         );
@@ -868,9 +868,39 @@ fn the_window_opens_its_dialogs_and_reuses_a_channels_tab() {
             "the front tab's channel is starred"
         );
 
+        // The header names the channel of the tab in front.
+        assert_eq!(shown.window.title_text(), "#xqc");
+
+        // A channel that is open shows on its own tab.
+        shown.window.choose("forsen");
+        shown.settle();
+        let (page, _) = shown.shown_in("forsen").expect("the tab");
+        assert!(page.is_selected());
+        assert_eq!(shown.window.title_text(), "#forsen");
+        assert_eq!(shown.window.chats().len(), 2);
+
+        // Another channel takes the place of the one in front, which is left.
+        shown.window.choose("jay");
+        shown.settle();
+        assert_eq!(shown.window.chats().len(), 2, "no tab was added");
+        let (page, _) = shown.shown_in("jay").expect("the tab in front shows it");
+        assert!(page.is_selected());
+        assert_eq!(shown.window.title_text(), "#jay");
+        assert!(
+            shown.shown_in("forsen").is_none(),
+            "the tab shows it no more"
+        );
+        assert_eq!(
+            shown.core.state("forsen"),
+            State::Disconnected,
+            "the channel was left"
+        );
+        // The tab behind keeps its channel.
+        assert!(shown.shown_in("xqc").is_some());
+
         // The dialogs present over the window, one after another, and close.
         // Presentation and closing are animated, so both wait for their moment.
-        for name in ["settings", "shortcuts", "about"] {
+        for name in ["settings", "shortcuts", "about", "chooser"] {
             let _ = gtk::prelude::WidgetExt::activate_action(
                 &shown.window,
                 &format!("win.{name}"),

@@ -4,6 +4,7 @@
 pub mod animated;
 pub mod body;
 pub mod chat;
+pub mod chooser;
 pub mod content;
 pub mod emote;
 pub mod favorites;

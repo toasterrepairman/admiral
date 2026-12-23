@@ -257,14 +257,13 @@ pub fn shortcuts() -> adw::PreferencesDialog {
             ],
         ),
         (
-            "Channel Field",
+            "Chat",
             vec![
-                ("Open the channel", "Return"),
-                ("Complete the channel name", "Tab"),
                 ("Scroll the chat up", "Page_Up"),
                 ("Scroll the chat down", "Page_Down"),
             ],
         ),
+        ("Channel Dialog", vec![("Open the channel", "Return")]),
     ];
     for (title, rows) in groups {
         let group = adw::PreferencesGroup::new();

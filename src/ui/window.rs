@@ -4,12 +4,14 @@ use std::cell::{OnceCell, RefCell};
 
 use adw::prelude::*;
 use glib::clone;
+use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 
 use super::Built;
 use super::chat::ChatView;
+use super::chooser;
 use super::favorites;
 use super::settings;
 use super::style;
@@ -29,6 +31,10 @@ pub struct WindowImp {
     core: RefCell<Option<AppCore>>,
     toast: OnceCell<adw::ToastOverlay>,
     tabs: OnceCell<adw::TabView>,
+    /// The title in the header bar, naming the channel of the tab in front.
+    title: OnceCell<adw::WindowTitle>,
+    /// The dialog that names the channel of the tab in front.
+    chooser: OnceCell<chooser::Chooser>,
 }
 
 #[glib::object_subclass]
@@ -63,7 +69,7 @@ impl MainWindow {
         window
     }
 
-    /// An empty tab, in front, with the keyboard in its channel field.
+    /// An empty tab, in front.
     pub fn new_tab(&self) -> adw::TabPage {
         let imp = self.imp();
         let core = imp
@@ -77,7 +83,6 @@ impl MainWindow {
         page.set_title("New tab");
         view.set_page(Some(&page));
         imp.tabs.built().set_selected_page(&page);
-        view.focus_entry();
         self.save_session();
         page
     }
@@ -100,7 +105,6 @@ impl MainWindow {
             match view.login() {
                 Some(found) if found == login => {
                     imp.tabs.built().set_selected_page(&page);
-                    view.focus_entry();
                     core.join(&login);
                     self.save_session();
                     return;
@@ -121,6 +125,52 @@ impl MainWindow {
         page.set_title(&format!("#{login}"));
         page.set_tooltip(&format!("Twitch chat: #{login}"));
         core.join(&login);
+        self.save_session();
+    }
+
+    /// Chooses `channel` for the tab in front: a tab that has it already comes
+    /// to the front; otherwise the tab in front shows it from now on, and the
+    /// channel it showed is left, unless another tab keeps it.
+    pub fn choose(&self, channel: &str) {
+        let login = login(channel);
+        if login.is_empty() {
+            return;
+        }
+        let imp = self.imp();
+        let core = imp
+            .core
+            .borrow()
+            .clone()
+            .expect("the window is made over a core");
+        // A channel that is open shows on its own tab.
+        for (page, view) in self.chats() {
+            if view.login().as_deref() == Some(login.as_str()) {
+                imp.tabs.built().set_selected_page(&page);
+                self.save_session();
+                return;
+            }
+        }
+        // Otherwise the tab in front takes it, leaving the channel it had.
+        let Some(page) = self.front() else {
+            return;
+        };
+        let Some(view) = Self::chat(&page) else {
+            return;
+        };
+        let old = view.login();
+        view.set_channel(&login);
+        page.set_title(&format!("#{login}"));
+        page.set_tooltip(&format!("Twitch chat: #{login}"));
+        core.join(&login);
+        if let Some(old) = old.filter(|shown| *shown != login) {
+            let kept = self
+                .chats()
+                .iter()
+                .any(|(_, view)| view.login().as_deref() == Some(old.as_str()));
+            if !kept {
+                core.part(&old);
+            }
+        }
         self.save_session();
     }
 
@@ -165,6 +215,10 @@ impl MainWindow {
                 window.open(channel);
             }
         ));
+        // The header names what the tab in front shows, so it hears of a
+        // channel being set, on this tab or any other.
+        let window = self.clone();
+        view.connect_notify_local(Some("channel"), move |_, _| window.refresh_title());
     }
 
     /// The widgets, and what they say.
@@ -177,6 +231,33 @@ impl MainWindow {
         let header = adw::HeaderBar::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&tabs));
+
+        // The title names the channel of the tab in front, and what Twitch
+        // asks of its chatters there; pressed, it opens the dialog that
+        // chooses a channel for that tab. See `refresh_title`.
+        let title = adw::WindowTitle::new("Admiral", "");
+        let chooser_button = gtk::Button::builder()
+            .child(&title)
+            .css_classes(["flat"])
+            .tooltip_text("Choose the channel of this tab")
+            .build();
+        let clicked = window.clone();
+        chooser_button.connect_clicked(move |_| clicked.present_chooser());
+        header.set_title_widget(Some(&chooser_button));
+        let chooser = chooser::Chooser::new(
+            core,
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |channel: &str| {
+                    window.choose(channel);
+                }
+            ),
+        );
+        imp.title.set(title).expect("set once");
+        imp.chooser.set(chooser).expect("set once");
 
         let overview = adw::TabOverview::builder()
             .view(&tabs)
@@ -211,9 +292,9 @@ impl MainWindow {
         button.set_tooltip_text(Some("Menu"));
         header.pack_end(&button);
 
-        // The tabs, and the channels. The bar goes under the header, where it
-        // can take the whole width; with at most one tab it hides (autohide)
-        // and the header falls back to the window's title, "Admiral".
+        // The tabs. The bar goes under the header, where it can take the whole
+        // width; with at most one tab it hides (autohide), and the header keeps
+        // naming the channel of the tab in front.
         let tab_bar = adw::TabBar::builder()
             .view(&tabs)
             .autohide(true)
@@ -270,7 +351,10 @@ impl MainWindow {
             window,
             #[upgrade_or]
             return,
-            move |_| window.save_session()
+            move |_| {
+                window.save_session();
+                window.refresh_title();
+            }
         ));
         self.connect_close_request(clone!(
             #[weak]
@@ -284,6 +368,13 @@ impl MainWindow {
         ));
 
         // What the core says.
+        core.connect_channel_changed(clone!(
+            #[weak]
+            window,
+            #[upgrade_or]
+            return,
+            move |_, _| window.refresh_title()
+        ));
         self.connect_scale_factor_notify(clone!(
             #[weak]
             core,
@@ -348,6 +439,16 @@ impl MainWindow {
             ),
         );
         self.action(
+            "chooser",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| window.present_chooser()
+            ),
+        );
+        self.action(
             "settings",
             clone!(
                 #[weak]
@@ -387,6 +488,33 @@ impl MainWindow {
                 move |_, _| window.close()
             ),
         );
+
+        // Page up and page down scroll the chat of the tab in front, whatever
+        // holds the keyboard. A dialog over the window keeps it for its own
+        // fields.
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(clone!(
+            #[weak]
+            window,
+            #[upgrade_or]
+            return glib::Propagation::Proceed,
+            move |_, key, _, _| {
+                let scroll = match key {
+                    gdk::Key::Page_Up => gtk::ScrollType::PageUp,
+                    gdk::Key::Page_Down => gtk::ScrollType::PageDown,
+                    _ => return glib::Propagation::Proceed,
+                };
+                if window.visible_dialog().is_some() {
+                    return glib::Propagation::Proceed;
+                }
+                if let Some(view) = window.front().and_then(|page| MainWindow::chat(&page)) {
+                    view.scroll_page(scroll);
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        self.add_controller(keys);
     }
 
     /// An action of the window, without a parameter.
@@ -442,8 +570,50 @@ impl MainWindow {
     }
 
     fn toggle_starred(&self) {
-        if let Some(view) = self.front().and_then(|page| Self::chat(&page)) {
-            view.toggle_star();
+        let Some(view) = self.front().and_then(|page| Self::chat(&page)) else {
+            return;
+        };
+        let Some(login) = view.login() else {
+            return;
+        };
+        if let Some(core) = self.imp().core.borrow().clone() {
+            core.set_starred(&login, !core.is_starred(&login));
         }
+    }
+
+    /// The dialog that names the channel of the tab in front.
+    fn present_chooser(&self) {
+        let imp = self.imp();
+        let channel = self
+            .front()
+            .and_then(|page| Self::chat(&page))
+            .and_then(|view| view.login());
+        imp.chooser
+            .built()
+            .present(Some(self.upcast_ref::<gtk::Widget>()), channel.as_deref());
+    }
+
+    /// The header names the channel of the tab in front, and what Twitch asks
+    /// of its chatters there; while the tab is empty, it names the app.
+    fn refresh_title(&self) {
+        let imp = self.imp();
+        let core = imp.core.borrow().clone();
+        let channel = self
+            .front()
+            .and_then(|page| Self::chat(&page))
+            .and_then(|view| view.login());
+        let (name, subtitle) = match (&core, &channel) {
+            (Some(core), Some(login)) => (format!("#{login}"), core.modes(login).summary()),
+            _ => ("Admiral".to_owned(), String::new()),
+        };
+        let title = imp.title.built();
+        title.set_title(&name);
+        title.set_subtitle(&subtitle);
+    }
+
+    /// What the header's title says; for the tests.
+    #[cfg(test)]
+    pub(crate) fn title_text(&self) -> String {
+        self.imp().title.built().title().to_string()
     }
 }

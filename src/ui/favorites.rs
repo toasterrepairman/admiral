@@ -29,7 +29,7 @@ pub fn popover(core: &AppCore, open: impl Fn(&str) + 'static) -> gtk::Popover {
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
     list.set_activate_on_single_click(true);
-    let placeholder = gtk::Label::new(Some("No channels yet.\nType one in the field above."));
+    let placeholder = gtk::Label::new(Some("No channels yet.\nOpen a channel to add it here."));
     placeholder.set_justify(gtk::Justification::Center);
     list.set_placeholder(Some(&placeholder));
     let scrolled = gtk::ScrolledWindow::new();

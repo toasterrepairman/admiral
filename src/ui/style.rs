@@ -199,15 +199,6 @@ chat-row.deleted .text {
   font-weight: 700;
   color: alpha(@view_fg_color, 0.65);
 }
-
-.channel-bar {
-  padding: 6px 12px 4px;
-}
-
-.modes {
-  font-size: 85%;
-  color: alpha(@view_fg_color, 0.65);
-}
 ";
 
 /// Above the base sheet, so that a setting is read after it whatever order the
