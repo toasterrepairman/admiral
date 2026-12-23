@@ -449,6 +449,26 @@ impl MainWindow {
             ),
         );
         self.action(
+            "next-tab",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| window.move_tab(1)
+            ),
+        );
+        self.action(
+            "previous-tab",
+            clone!(
+                #[weak]
+                window,
+                #[upgrade_or]
+                return,
+                move |_, _| window.move_tab(-1)
+            ),
+        );
+        self.action(
             "settings",
             clone!(
                 #[weak]
@@ -567,6 +587,17 @@ impl MainWindow {
         if let Some(page) = self.front() {
             self.imp().tabs.built().close_page(&page);
         }
+    }
+
+    /// The tab `offset` places over the front one, cycling around the ends.
+    fn move_tab(&self, offset: i32) {
+        let tabs = self.imp().tabs.built();
+        let Some(front) = tabs.selected_page() else {
+            return;
+        };
+        let count = tabs.n_pages() as i32;
+        let next = (tabs.page_position(&front) + offset).rem_euclid(count);
+        tabs.set_selected_page(&tabs.nth_page(next));
     }
 
     fn toggle_starred(&self) {

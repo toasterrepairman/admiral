@@ -235,13 +235,10 @@ fn toggle(
     row
 }
 
-/// The keys the window answers. libadwaita 1.8 has no shortcuts dialog yet, so
-/// this is a preferences page with a key next to each action.
-pub fn shortcuts() -> adw::PreferencesDialog {
-    let dialog = adw::PreferencesDialog::builder()
-        .title("Keyboard Shortcuts")
-        .build();
-    let page = adw::PreferencesPage::new();
+/// The keys the window answers, in a shortcuts dialog that names them, and
+/// lets the reader search them.
+pub fn shortcuts() -> adw::ShortcutsDialog {
+    let dialog = adw::ShortcutsDialog::new();
     let groups = [
         (
             "General",
@@ -266,17 +263,12 @@ pub fn shortcuts() -> adw::PreferencesDialog {
         ("Channel Dialog", vec![("Open the channel", "Return")]),
     ];
     for (title, rows) in groups {
-        let group = adw::PreferencesGroup::new();
-        group.set_title(title);
+        let section = adw::ShortcutsSection::new(Some(title));
         for (action, accelerator) in rows {
-            let row = adw::ActionRow::new();
-            row.set_title(action);
-            row.add_suffix(&gtk::ShortcutLabel::new(accelerator));
-            group.add(&row);
+            section.add(adw::ShortcutsItem::new(action, accelerator));
         }
-        page.add(&group);
+        dialog.add(section);
     }
-    dialog.add(&page);
     dialog
 }
 

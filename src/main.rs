@@ -98,6 +98,8 @@ fn activate(app: &adw::Application) {
         ("win.new-tab", "<Control>t"),
         ("win.close-tab", "<Control>w"),
         ("win.toggle-starred", "<Control>d"),
+        ("win.next-tab", "<Control>Tab"),
+        ("win.previous-tab", "<Control><Shift>Tab"),
         ("win.settings", "<Control>comma"),
         ("win.shortcuts", "<Control>question"),
         ("win.quit", "<Control>q"),
