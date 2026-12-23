@@ -199,6 +199,20 @@ chat-row.deleted .text {
   font-weight: 700;
   color: alpha(@view_fg_color, 0.65);
 }
+
+/* The channel list under the star button: a sidebar's rows, but tighter than
+   the room a preferences row keeps, which is more than a popover wants. The
+   height lives in the row's header box, set by the sheet; clearing it lets the
+   row's own minimum stand. */
+.channels.navigation-sidebar > row {
+  min-height: 30px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.channels row > box.header {
+  min-height: 0;
+}
 ";
 
 /// Above the base sheet, so that a setting is read after it whatever order the

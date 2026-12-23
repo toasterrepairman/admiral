@@ -1,9 +1,12 @@
-//! The starred channels and those visited before, under the button at the start
-//! of the header bar.
+//! The starred channels and those visited before, under the button at the
+//! start of the header bar: a searchable list whose rows open their channel
+//! and close the popover.
 
+use std::rc::Rc;
+
+use adw::prelude::*;
 use glib::clone;
 use gtk::glib;
-use gtk::prelude::*;
 
 use crate::core::AppCore;
 
@@ -23,15 +26,36 @@ pub fn set_star_icon(button: &gtk::ToggleButton, channel: &str, starred: bool) {
     button.set_tooltip_text(Some(&text));
 }
 
-/// The list of the channels, starred ones first; `open` is called with the
-/// channel of a row that was clicked.
+/// The list of the channels, starred ones first, with a field to narrow it by;
+/// `open` is called with the channel of a row that was picked, and the popover
+/// closes.
 pub fn popover(core: &AppCore, open: impl Fn(&str) + 'static) -> gtk::Popover {
+    let open: Rc<dyn Fn(&str)> = Rc::new(open);
+
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some("Find a channel…"));
+    search.set_margin_top(6);
+    search.set_margin_bottom(6);
+    search.set_margin_start(6);
+    search.set_margin_end(6);
+
+    // The sidebar class is what gives the rows their native hover and their
+    // rounded corners; `channels` is the sheet's hook for tightening them.
     let list = gtk::ListBox::new();
+    list.add_css_class("navigation-sidebar");
+    list.add_css_class("channels");
     list.set_selection_mode(gtk::SelectionMode::None);
     list.set_activate_on_single_click(true);
-    let placeholder = gtk::Label::new(Some("No channels yet.\nOpen a channel to add it here."));
+
+    let placeholder = gtk::Label::new(None);
+    placeholder.add_css_class("dimmed");
     placeholder.set_justify(gtk::Justification::Center);
+    placeholder.set_margin_top(12);
+    placeholder.set_margin_bottom(12);
+    placeholder.set_margin_start(12);
+    placeholder.set_margin_end(12);
     list.set_placeholder(Some(&placeholder));
+
     let scrolled = gtk::ScrolledWindow::new();
     scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scrolled.set_width_request(280);
@@ -39,55 +63,131 @@ pub fn popover(core: &AppCore, open: impl Fn(&str) + 'static) -> gtk::Popover {
     scrolled.set_propagate_natural_height(true);
     scrolled.set_child(Some(&list));
 
-    list.connect_row_activated(move |_, row| {
-        let channel = row.widget_name().to_string();
-        if !channel.is_empty() {
-            open(&channel);
-        }
-    });
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    content.append(&search);
+    content.append(&scrolled);
 
     let popover = gtk::Popover::new();
-    popover.set_child(Some(&scrolled));
-    // Filled whenever it opens, and when a star was clicked meanwhile.
+    popover.set_child(Some(&content));
+
+    // A row picked with a click or with Enter opens its channel; its name is
+    // the row's title. The placeholder is a label, so it never activates.
+    list.connect_row_activated(clone!(
+        #[weak]
+        popover,
+        #[strong]
+        open,
+        #[upgrade_or]
+        return,
+        move |_, row| {
+            if let Some(row) = row.downcast_ref::<adw::ActionRow>() {
+                let channel = row.title();
+                if !channel.is_empty() {
+                    open(&channel);
+                    popover.popdown();
+                }
+            }
+        }
+    ));
+    search.connect_activate(clone!(
+        #[weak]
+        list,
+        #[weak]
+        popover,
+        #[strong]
+        open,
+        #[upgrade_or]
+        return,
+        move |_| {
+            let Some(row) = list.first_child().and_downcast::<adw::ActionRow>() else {
+                return;
+            };
+            let channel = row.title();
+            if !channel.is_empty() {
+                open(&channel);
+                popover.popdown();
+            }
+        }
+    ));
+    // Escape clears the field first, and closes the popover from an empty one.
+    search.connect_stop_search(clone!(
+        #[weak]
+        popover,
+        #[weak]
+        search,
+        #[upgrade_or]
+        return,
+        move |_| {
+            if search.text().is_empty() {
+                popover.popdown();
+            } else {
+                search.set_text("");
+            }
+        }
+    ));
+
+    // Filled whenever it opens, when the field narrows it, and when a star was
+    // clicked meanwhile.
     popover.connect_map(clone!(
         #[weak]
         core,
         #[weak]
         list,
+        #[weak]
+        placeholder,
+        #[weak]
+        search,
         #[upgrade_or]
         return,
-        move |popover| {
-            fill(&core, &list);
-            let _ = popover;
+        move |_| {
+            search.set_text("");
+            fill(&core, &list, &placeholder, "");
+            search.grab_focus();
         }
+    ));
+    search.connect_changed(clone!(
+        #[weak]
+        core,
+        #[weak]
+        list,
+        #[weak]
+        placeholder,
+        #[weak]
+        search,
+        #[upgrade_or]
+        return,
+        move |_| fill(&core, &list, &placeholder, &search.text(),)
     ));
     core.connect_favorites_changed(clone!(
         #[weak]
         core,
         #[weak]
         list,
+        #[weak]
+        placeholder,
+        #[weak]
+        search,
         #[upgrade_or]
         return,
-        move |_| {
-            fill(&core, &list);
-        }
+        move |_| fill(&core, &list, &placeholder, &search.text(),)
     ));
     popover
 }
 
-/// The channels of `core` as rows with a star each.
-fn fill(core: &AppCore, list: &gtk::ListBox) {
+/// The channels of `core` whose names match `query`, as rows with a star each.
+fn fill(core: &AppCore, list: &gtk::ListBox, placeholder: &gtk::Label, query: &str) {
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
     let favorites = core.favorites();
-    for channel in favorites.completions("") {
-        let row = gtk::ListBoxRow::new();
-        row.set_widget_name(channel);
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let label = gtk::Label::new(Some(channel));
-        label.set_hexpand(true);
-        label.set_xalign(0.0);
+    placeholder.set_text(if query.is_empty() {
+        "No channels yet.\nOpen a channel to add it here."
+    } else {
+        "No channel found."
+    });
+    for channel in favorites.completions(query) {
+        let row = adw::ActionRow::builder().title(channel).build();
+        row.set_activatable(true);
         let star = gtk::ToggleButton::new();
         star.set_has_frame(false);
         star.set_valign(gtk::Align::Center);
@@ -97,9 +197,7 @@ fn fill(core: &AppCore, list: &gtk::ListBox) {
         star.connect_toggled(move |button| {
             core.set_starred(&login, button.is_active());
         });
-        line.append(&label);
-        line.append(&star);
-        row.set_child(Some(&line));
+        row.add_suffix(&star);
         list.append(&row);
     }
 }
